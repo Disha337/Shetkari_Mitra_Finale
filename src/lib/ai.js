@@ -1,5 +1,5 @@
 import { cleanText } from './aiSafety.js';
-export const TIMEOUT = { ask: 60000, photo: 90000 };
+export const TIMEOUT = { ask: 60000, plan: 30000, photo: 90000 };
 // Errors that mean "the AI service is simply not there" (no key / static hosting): show a calm note, not a failure.
 export const AI_OFF = ['no_key', 'http404', 'http405'];
 export function createAI({ fetchImpl = (...a) => globalThis.fetch(...a), online = () => globalThis.navigator?.onLine !== false } = {}) {
@@ -19,6 +19,10 @@ export function createAI({ fetchImpl = (...a) => globalThis.fetch(...a), online 
     async askWeather(text, forecast, lang, context) {
       const j = await post('/api/weather-answer', { text, forecast, language: lang, ...(context ? { context } : {}) }, TIMEOUT.ask);
       return j.ok ? { ok: true, answer: cleanText(j.answer, lang), followUpQuestion: j.followUpQuestion } : j;
+    },
+    async plan(text, context, lang, planning) {
+      const j = await post('/api/plan', { text, context, language: lang, waterSituation: planning.waterSituation, goal: planning.goal }, TIMEOUT.plan);
+      return j.ok ? { ok: true, crops: j.crops, caveats: j.caveats, followUpQuestions: j.followUpQuestions } : j;
     },
     async photo(payload) { return post('/api/crop-photo', payload, TIMEOUT.photo); },
     cancelAll() { for (const ctl of active.values()) ctl.abort('cancelled'); },

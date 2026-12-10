@@ -29,6 +29,13 @@ describe('no auto-submit and no double submit', () => {
   it('can submit again after the first finishes', async () => { const { a, handle } = mk(okAI()); await a.submit('हवामान सांगा'); await a.submit('हवामान सांगा'); expect(handle).toHaveBeenCalledTimes(2); });
 });
 describe('Gemini answers and failures', () => {
+  it('routes detected crop planning to the plan method and returns structured cards', async () => {
+    const ai = { plan: vi.fn(async () => ({ ok: true, crops: [{ cropId: 'maize', name: 'Maize' }], caveats: '', followUpQuestions: [] })) };
+    const { a, handle } = mk(ai, 'en');
+    const r = await a.submit('Which crop should I grow now with less water?', { context: { recordedFinanceByCrop: { maize: { income: 5 } } } });
+    expect(ai.plan).toHaveBeenCalledWith('Which crop should I grow now with less water?', expect.any(Object), 'en', { waterSituation: 'low', goal: null });
+    expect(r.source).toBe('plan'); expect(r.reply.recordedFinanceByCrop.maize.income).toBe(5); expect(handle).not.toHaveBeenCalled();
+  });
   it('asks one follow-up at a time and shows collected answers for confirmation before the final advice', async () => {
     const ai = { ask: vi.fn().mockResolvedValueOnce({ ok: true, answer: '', followUpQuestion: 'How much of the field is affected?' }).mockResolvedValueOnce({ ok: true, answer: 'Scout the field and consult KVK.' }) };
     const { a } = mk(ai, 'en'); const context = { today: '2026-12-10', crops: ['maize'] };
@@ -82,6 +89,13 @@ describe('AI client', () => {
     const context = { today: '2026-12-10', crops: ['onion'] }; const f = vi.fn(async () => resp(200, { ok: true, answer: 'उत्तर' }));
     await createAI({ fetchImpl: f, online: () => true }).ask('प्रश्न', 'mr', context);
     expect(f.mock.calls[0][0]).toBe('/api/parse'); expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ text: 'प्रश्न', language: 'mr', context });
+  });
+  it('posts crop planning to /api/plan and returns structured choices', async () => {
+    const data = { ok: true, crops: [{ name: 'Maize' }], caveats: 'Approximate.', followUpQuestions: [] };
+    const f = vi.fn(async () => resp(200, data)); const context = { today: '2026-07-15' };
+    const result = await createAI({ fetchImpl: f, online: () => true }).plan('Which crop now?', context, 'en', { waterSituation: 'low', goal: 'low_cost' });
+    expect(f.mock.calls[0][0]).toBe('/api/plan'); expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ text: 'Which crop now?', context, language: 'en', waterSituation: 'low', goal: 'low_cost' });
+    expect(result).toEqual(data);
   });
   it('client filter also blocks dose-like text', async () => { const f = async () => resp(200, { ok: true, answer: 'मिसळा 5 ml प्रति लिटर' }); const r = await createAI({ fetchImpl: f, online: () => true }).ask('x', 'mr'); expect(r.answer).not.toContain('5 ml'); });
   it('offline, network error, http error and server 404', async () => {

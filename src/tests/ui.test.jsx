@@ -5,6 +5,7 @@ import App from '../App.jsx';
 import { PhotoScreen } from '../components/PhotoScreen.jsx';
 import { SettingsScreen } from '../components/SettingsScreen.jsx';
 import { DiaryScreen, FinanceBarGraph, selectTopCropRows, selectTransactionRows } from '../components/DiaryScreen.jsx';
+import { CropPlanCard } from '../components/CropPlanCard.jsx';
 import { WeatherPanel } from '../components/WeatherPanel.jsx';
 import { ConfirmCard } from '../components/ConfirmCard.jsx';
 import { SchemesScreen } from '../components/SchemesScreen.jsx';
@@ -64,6 +65,12 @@ describe('other screens render', () => {
   it('renders a labelled standalone financial graph with a text alternative', () => {
     const h = renderToString(<FinanceBarGraph title="Expenses" rows={[{ crop: 'sugarcane', label: 'Sugarcane', value: 2000 }]} color="#b71c1c" />);
     expect(h).toContain('<svg'); expect(h).toContain('Expenses: Sugarcane ₹2,000'); expect(h).toContain('Sugarcane'); expect(h).toContain('₹2,000');
+  });
+  it('renders no more than four plan cards, labelled estimates, and only matching farmer records', () => {
+    const crop = { cropId: 'maize', name: 'Maize', whySuitable: 'May suit local conditions.', waterNeed: 'low', durationDaysMin: 90, durationDaysMax: 120, sowingWindow: 'Local season', inputLevel: 'low', costHeads: ['seed'], costRangePerAcreMin: 8000, costRangePerAcreMax: 10000, pestsToWatch: ['fall armyworm'], checkFieldAdvice: 'Scout the field.', risks: 'Rain may vary.' };
+    const plan = { crops: Array.from({ length: 5 }, (_, i) => ({ ...crop, cropId: `crop${i}`, name: `Crop ${i}` })), recordedFinanceByCrop: { crop0: { income: 2500, expense: 900, count: 2 } }, caveats: 'Approximate.' };
+    const h = renderToString(<CropPlanCard plan={plan} summary="Options to discuss." tr={tr} lang="en" />);
+    expect((h.match(/class="crop-plan-card"/g) || [])).toHaveLength(4); expect(h).toContain(tr('plan.costLabel')); expect(h).toContain('₹8,000–₹10,000'); expect(h).toContain('₹2,500'); expect(h).toContain(tr('plan.recordedExpense'));
   });
   it('shows the top five chart crops, keeps all crops in the text alternative, and offers expand/collapse only above five', () => {
     const rows = Array.from({ length: 7 }, (_, index) => ({ crop: `crop-${index}`, label: `Crop ${index}`, value: 700 - index * 100 }));

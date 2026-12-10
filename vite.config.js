@@ -10,7 +10,7 @@ function devApi(mode) {
     configureServer(server) {
       const env = loadEnv(mode, process.cwd(), '');
       for (const k of ['GEMINI_API_KEY', 'GEMINI_MODEL', 'GEMINI_FALLBACK_MODEL']) if (env[k] && !process.env[k]) process.env[k] = env[k];
-      const routes = { '/api/parse': '/api/parse.js', '/api/entry': '/api/entry.js', '/api/weather-answer': '/api/weather-answer.js', '/api/crop-photo': '/api/crop-photo.js' };
+      const routes = { '/api/parse': '/api/parse.js', '/api/entry': '/api/entry.js', '/api/weather-answer': '/api/weather-answer.js', '/api/plan': '/api/plan.js', '/api/crop-photo': '/api/crop-photo.js' };
       server.middlewares.use(async (req, res, next) => {
         const path = (req.url || '').split('?')[0];
         if (!routes[path]) return next();

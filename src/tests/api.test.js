@@ -2,11 +2,15 @@ import { describe, it, expect, vi } from 'vitest';
 import parse from '../../api/parse.js';
 import entry from '../../api/entry.js';
 import weatherAnswer from '../../api/weather-answer.js';
+import plan from '../../api/plan.js';
 import photo, { MAX_IMAGE_B64 } from '../../api/crop-photo.js';
 import { extractText, getModel, getFallbackModel, DEFAULT_MODEL, ENDPOINT, API_REVISION } from '../../api/_gemini.js';
 import { cleanText, looksLikeDose } from '../lib/aiSafety.js';
 import { fitSize } from '../lib/image.js';
 import { spokenPhoto, summarizePhoto } from '../lib/photoText.js';
+
+const GOOD_PLAN_CROP = { name: 'Maize', whySuitable: 'A locally common option for this season when soil moisture is adequate.', waterNeed: 'medium', durationDaysMin: 90, durationDaysMax: 120, sowingWindow: 'Local sowing window; verify with the district advisory.', inputLevel: 'medium', costHeads: ['seed', 'labour'], costRangePerAcreMin: 8000, costRangePerAcreMax: 12000, pestsToWatch: ['fall armyworm'], checkFieldAdvice: 'Check soil moisture and scout leaves before planting.', risks: 'Rainfall and local market conditions may vary.' };
+const GOOD_PLAN = { crops: [GOOD_PLAN_CROP], caveats: 'Durations and costs are approximate and depend on local conditions.', followUpQuestions: [] };
 
 const KEY = 'TEST-KEY-do-not-leak-123456';
 const res = () => { const r = { code: 0, body: null, status(n) { r.code = n; return r; }, json(o) { r.body = o; return r; } }; return r; };
@@ -97,6 +101,42 @@ describe('/api/entry (mocked Gemini extraction only)', () => {
     const f = vi.fn(); const r = await run(entry, { text: 'q' }, f, {}); expect(r.code).toBe(503); expect(r.body.error).toBe('no_key'); expect(f).not.toHaveBeenCalled();
   });
 });
+describe('/api/plan (mocked Gemini only)', () => {
+  it('sends structured farm context, water/goal constraints and validates a crop plan', async () => {
+    const context = { today: '2026-07-15', season: 'kharif (approximate Maharashtra season)', location: 'Pune' };
+    const f = vi.fn(async () => gem(GOOD_PLAN));
+    const r = await run(plan, { text: 'Which crop should I grow with less water for profit?', language: 'en', context, waterSituation: 'low', goal: 'profit_interested' }, f);
+    expect(r.code).toBe(200); expect(r.body.crops[0]).toMatchObject({ name: 'Maize', costRangePerAcreMin: 8000, costRangePerAcreMax: 12000 });
+    const req = JSON.parse(f.mock.calls[0][1].body); expect(req.input).toContain(JSON.stringify(context)); expect(req.input).toContain('profit_interested');
+    expect(req.system_instruction).toContain('Never give profit, yield, market price'); expect(req.response_format.schema.properties.crops.items.properties.waterNeed.enum).toEqual(['low', 'medium', 'high']);
+  });
+  it('returns short plan follow-ups without crop recommendations until the farmer answers', async () => {
+    const value = { crops: [], caveats: 'Please share local details.', followUpQuestions: ['Which district is your farm in?'] };
+    const r = await run(plan, { text: 'Which crop should I grow?', language: 'en' }, async () => gem(value));
+    expect(r.code).toBe(200); expect(r.body).toMatchObject(value);
+  });
+  it.each([
+    ['dose', { whySuitable: 'Use 20 ml per litre.' }], ['brand', { risks: 'Try Roundup.' }], ['mix', { checkFieldAdvice: 'Mix two products.' }],
+    ['guarantee', { risks: 'Guaranteed profit.' }], ['price in prose', { risks: 'Costs ₹7000 per acre.' }],
+  ])('rejects unverified %s content', async (_name, patch) => {
+    const value = { ...GOOD_PLAN, crops: [{ ...GOOD_PLAN_CROP, ...patch }] };
+    const r = await run(plan, { text: 'Which crop?', language: 'en' }, async () => gem(value)); expect(r.code).toBe(502); expect(r.body.error).toBe('unsafe_response');
+  });
+  it('rejects unknown crops and malformed cost ranges; allows unknown cost only as two nulls', async () => {
+    expect((await run(plan, { text: 'Which crop?' }, async () => gem({ ...GOOD_PLAN, crops: [{ ...GOOD_PLAN_CROP, name: 'Imaginary crop' }] }))).code).toBe(502);
+    expect((await run(plan, { text: 'Which crop?' }, async () => gem({ ...GOOD_PLAN, crops: [{ ...GOOD_PLAN_CROP, costRangePerAcreMax: null }] }))).code).toBe(502);
+    const noEstimate = { ...GOOD_PLAN, crops: [{ ...GOOD_PLAN_CROP, costRangePerAcreMin: null, costRangePerAcreMax: null }] };
+    expect((await run(plan, { text: 'Which crop?' }, async () => gem(noEstimate))).code).toBe(200);
+  });
+  it('enforces the 30-second cap, size limit, empty input and safe provider failure', async () => {
+    expect((await import('../../api/plan.js')).TIMEOUT_MS).toBe(30000);
+    const f = vi.fn(); expect((await run(plan, { text: 'q', context: { notes: 'x'.repeat(9001) } }, f)).code).toBe(413); expect(f).not.toHaveBeenCalled();
+    expect((await run(plan, { text: ' ' }, f)).code).toBe(400);
+    const timed = (_url, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(Object.assign(new Error('timeout'), { name: 'AbortError' }))));
+    expect((await run(plan, { text: 'q' }, timed, { GEMINI_API_KEY: KEY, GEMINI_MODEL: 'same', GEMINI_FALLBACK_MODEL: 'same' }, { timeoutMs: 1 })).code).toBe(504);
+  });
+});
+
 describe('/api/weather-answer (mocked Gemini only)', () => {
   const forecast = { source: 'Open-Meteo', location: 'Baramati, Pune', date: '2026-12-10', day_label_key: 'weather.tomorrow', age_minutes: 3, stale: false, crop: 'onion', daily: { rain_probability_percent: 70, rainfall_mm: 4.5, maximum_wind_kmh: 18, minimum_temperature_c: 21, maximum_temperature_c: 32 }, two_hour_steps: [{ time: '2026-12-10T08:00', temperature_c: 24.5, rain_chance_percent: 10, wind_kmh: 6 }, { time: '2026-12-10T10:00', temperature_c: 27, rain_chance_percent: 20, wind_kmh: 8 }] };
   const good = 'Tomorrow’s forecast has a 70% rain chance and maximum wind of 18 km/h, so conditions look less suitable for spraying. The 08:00 step has 6 km/h wind. Follow the product label and consult your agriculture officer or KVK.';

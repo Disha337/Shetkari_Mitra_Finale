@@ -16,6 +16,7 @@ import { LangSwitch, NavBar, AnswerCard, ReminderCard, SpeechBar } from './compo
 import { WeatherPanel } from './components/WeatherPanel.jsx';
 import { ConfirmCard } from './components/ConfirmCard.jsx';
 import { DiaryScreen } from './components/DiaryScreen.jsx';
+import { CropPlanCard } from './components/CropPlanCard.jsx';
 import { PhotoScreen } from './components/PhotoScreen.jsx';
 import { SettingsScreen } from './components/SettingsScreen.jsx';
 import { SchemesScreen } from './components/SchemesScreen.jsx';
@@ -75,13 +76,14 @@ export default function App() {
     clearInterval(timer.current); if (!alive.current || requestId !== homeRequestId.current) return;
     if (r.ignored) { setPhase('idle'); return; }
     setText(''); fails.current = 0;
-    const replyForHistory = typeof r.reply === 'string' ? (r.reply.startsWith('advisor.') ? tr(r.reply) : r.reply) : r.reply?.key ? tr(r.reply.key, { details: r.reply.details }) : '';
+    const replyForHistory = r.source === 'plan' && r.reply?.crops ? tr('plan.spokenSummary', { crops: r.reply.crops.slice(0, 3).map((crop) => crop.name).join(', ') }) : typeof r.reply === 'string' ? (r.reply.startsWith('advisor.') ? tr(r.reply) : r.reply) : r.reply?.key ? tr(r.reply.key, { details: r.reply.details }) : '';
     conversationRef.current = [...conversationRef.current, { role: 'farmer', text: String(raw).slice(0, 500) }, { role: 'assistant', text: replyForHistory.slice(0, 500) }].slice(-4);
     awaiting.current = r.awaiting || null;
     setPending(r.card?.pending ? { ...r.card.pending } : null);
     if (r.saved) { refresh(); setPending(null); }
     let ans;
     if (r.source === 'weather-ai') ans = { kind: 'ai', text: r.reply, weatherMeta: r.weatherMeta };
+    else if (r.source === 'plan') ans = { kind: 'plan', plan: r.reply, text: tr('plan.spokenSummary', { crops: r.reply.crops.slice(0, 3).map((crop) => crop.name).join(', ') }) };
     else if (r.source === 'ai-followup') ans = { kind: 'ai', text: r.reply };
     else if (r.source === 'advisor-confirm') ans = { kind: 'rule', text: typeof r.reply === 'string' ? tr(r.reply) : tr(r.reply.key, { details: r.reply.details }) };
     else if (r.source === 'weather-fallback') ans = { kind: 'rule', text: r.reply, note: tr('weatherWork.aiUnavailable'), weatherMeta: r.weatherMeta };
@@ -165,7 +167,7 @@ export default function App() {
           <button type="submit" className="b" disabled={!text.trim() || phase === 'processing' || phase === 'ai'}>{tr('home.send')}</button>{phase === 'ai' && <button type="button" className="b light" onClick={cancelAI}>{tr('common.cancel')}</button>}</form>
         {voiceNote && <div className="banner" role="status">{tr('speech.noVoice')} <button type="button" className="linkbtn" onClick={() => { voiceNoteDismissed.current = true; setVoiceNote(false); }}>{tr('common.dismiss')}</button></div>}
         {speech.muted && <p className="small">{tr('speech.muted')}</p>}
-        <AnswerCard answer={answer} tr={tr} lang={lang} />{answer?.kind === 'error' && <button type="button" className="b light" onClick={retryAI}>{tr('common.retry')}</button>}
+        {answer?.kind === 'plan' ? <CropPlanCard plan={answer.plan} summary={answer.text} tr={tr} lang={lang} /> : <AnswerCard answer={answer} tr={tr} lang={lang} />}{answer?.kind === 'error' && <button type="button" className="b light" onClick={retryAI}>{tr('common.retry')}</button>}
         {pending && <ConfirmCard pending={pending} ready={flow.mode === 'confirm'} saving={saving} tr={tr} lang={lang} onEdit={editPending} onSave={savePending} onCancel={cancelPending} />}
         <button type="button" className="b big photo" onClick={() => setScreen('photo')}><span>📷 {tr('home.photoBtn')}</span><small>{tr('home.photoSub')}</small></button>
         <button type="button" className="b big alt" onClick={() => go('diary')}>📒 {tr('home.diaryBtn')}</button>
