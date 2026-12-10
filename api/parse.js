@@ -5,16 +5,22 @@ import { t } from '../src/i18n/index.js';
 export const TIMEOUT_MS = 60000;
 const SCHEMA = { type: 'object', additionalProperties: false, properties: { answer: { type: 'string' }, followUpQuestion: { type: 'string' } }, required: ['answer'] };
 
-export function validateAdvisorAnswer(answer, advisoryEntries = []) {
-  let unchecked = String(answer || ''); const usedVerified = [];
+export function verifiedAdvicePhrases(answer, advisoryEntries = []) {
+  const phrases = [];
   const approved = advisoryEntries.filter((entry) => entry.verified === true && entry.actives?.length && entry.source?.name && entry.source?.year).flatMap((entry) => entry.actives.map((active) => ({ ...active, source: entry.source })));
   for (const active of approved) {
     if (typeof active.name !== 'string' || typeof active.dose !== 'string' || typeof active.doseUnit !== 'string' || !active.name || !active.dose || !active.doseUnit) continue;
     const exact = `${active.name} ${active.dose} ${active.doseUnit}`;
-    if (answer.includes(exact)) { unchecked = unchecked.replaceAll(exact, ''); usedVerified.push(active); }
+    if (String(answer || '').includes(exact) && String(answer || '').includes(String(active.source.name)) && String(answer || '').includes(String(active.source.year))) phrases.push(exact);
   }
+  return [...new Set(phrases)];
+}
+export function validateAdvisorAnswer(answer, advisoryEntries = []) {
+  const phrases = verifiedAdvicePhrases(answer, advisoryEntries); let unchecked = String(answer || '');
+  for (const phrase of phrases) unchecked = unchecked.replaceAll(phrase, '');
   if (looksLikeDose(unchecked) || containsProductOrBrand(unchecked) || containsMixingAdvice(answer) || containsGuarantee(answer) || containsMoneyAmount(answer)) return false;
-  return usedVerified.every((active) => answer.includes(active.name) && answer.includes(String(active.source.name)) && answer.includes(String(active.source.year)));
+  const mentionsDose = looksLikeDose(answer);
+  return !mentionsDose || phrases.length > 0;
 }
 
 /** POST { text, language } -> { ok:true, answer } | { ok:false, error } */
@@ -42,6 +48,8 @@ export default async function handler(req, res, deps = {}) {
   if (!followUpQuestion && !rawAnswer) return send(res, 502, { ok: false, error: 'empty' });
   if (contextJson && !validateAdvisorAnswer(rawAnswer, matchedAdvisories)) return send(res, 502, { ok: false, error: 'unsafe_response' });
   if (rawAnswer.split(/\s+/u).filter(Boolean).length > 180) return send(res, 502, { ok: false, error: 'too_long' });
-  const answer = rawAnswer ? `${cleanText(rawAnswer, lang).slice(0, 1800).trim()} ${t(lang, 'advisor.expertReminder')}`.trim() : '';
-  return send(res, 200, { ok: true, answer, ...(followUpQuestion ? { followUpQuestion } : {}), ...(!followUpQuestion && contextJson && isCropProblemQuestion(text) ? { advisoryNote: t(lang, 'advisory.noVerifiedMedicine') } : {}) });
+  const verifiedPhrases = verifiedAdvicePhrases(rawAnswer, matchedAdvisories);
+  let cleanable = rawAnswer; for (const phrase of verifiedPhrases) cleanable = cleanable.replaceAll(phrase, '');
+  const answer = rawAnswer ? [cleanText(cleanable, lang).slice(0, 1800).trim(), verifiedPhrases.join(' '), t(lang, 'advisor.expertReminder')].filter(Boolean).join(' ') : '';
+  return send(res, 200, { ok: true, answer, ...(verifiedPhrases.length ? { verifiedActives: true } : {}), ...(followUpQuestion ? { followUpQuestion } : {}), ...(!followUpQuestion && contextJson && isCropProblemQuestion(text) ? { advisoryNote: t(lang, 'advisory.noVerifiedMedicine') } : {}) });
 }

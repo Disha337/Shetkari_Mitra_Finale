@@ -85,6 +85,11 @@ describe('AI client', () => {
     const f = vi.fn(async () => resp(200, { ok: true, answer: 'छान' })); const r = await createAI({ fetchImpl: f, online: () => true }).ask('प्रश्न', 'mr');
     expect(r).toEqual({ ok: true, answer: 'छान' }); expect(f.mock.calls[0][0]).toBe('/api/parse'); expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ text: 'प्रश्न', language: 'mr' });
   });
+it('preserves an exact active ingredient only when the server marks it verified', async () => {
+const f = async () => resp(200, { ok: true, answer: 'Testactive 2 g/L. Source: University 2025.', verifiedActives: true });
+const result = await createAI({ fetchImpl: f, online: () => true }).ask('x', 'en');
+expect(result.answer).toContain('Testactive 2 g/L');
+});
   it('includes optional in-memory farm context in the existing parse endpoint request', async () => {
     const context = { today: '2026-12-10', crops: ['onion'] }; const f = vi.fn(async () => resp(200, { ok: true, answer: 'उत्तर' }));
     await createAI({ fetchImpl: f, online: () => true }).ask('प्रश्न', 'mr', context);

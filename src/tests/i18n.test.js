@@ -28,4 +28,7 @@ describe('language switching', () => {
   });
   it('every crop and activity has a name in all languages', () => { for (const l of LANGS) { for (const c of CROPS) expect(DICT[l][`crop.${c}`]).toBeTruthy(); for (const a of ACTS) expect(DICT[l][`act.${a}`]).toBeTruthy(); } });
   it('the AI-failure message exists in all languages', () => { for (const l of LANGS) expect(DICT[l]['ai.failed']).toBeTruthy(); });
+  it('all new advisor, plan and advisory safety strings exist in mr, hi and en', () => {
+    for (const l of LANGS) for (const key of ['advisor.confirmAnswers', 'advisor.confirmYesNo', 'advisor.cancelled', 'advisor.expertReminder', 'advisory.noVerifiedMedicine', 'plan.title', 'plan.costLabel', 'plan.ownRecords', 'plan.spokenSummary']) expect(DICT[l][key], `${l}:${key}`).toBeTruthy();
+  });
 });

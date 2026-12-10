@@ -70,7 +70,9 @@ describe('other screens render', () => {
     const crop = { cropId: 'maize', name: 'Maize', whySuitable: 'May suit local conditions.', waterNeed: 'low', durationDaysMin: 90, durationDaysMax: 120, sowingWindow: 'Local season', inputLevel: 'low', costHeads: ['seed'], costRangePerAcreMin: 8000, costRangePerAcreMax: 10000, pestsToWatch: ['fall armyworm'], checkFieldAdvice: 'Scout the field.', risks: 'Rain may vary.' };
     const plan = { crops: Array.from({ length: 5 }, (_, i) => ({ ...crop, cropId: `crop${i}`, name: `Crop ${i}` })), recordedFinanceByCrop: { crop0: { income: 2500, expense: 900, count: 2 } }, caveats: 'Approximate.' };
     const h = renderToString(<CropPlanCard plan={plan} summary="Options to discuss." tr={tr} lang="en" />);
-    expect((h.match(/class="crop-plan-card"/g) || [])).toHaveLength(4); expect(h).toContain(tr('plan.costLabel')); expect(h).toContain('₹8,000–₹10,000'); expect(h).toContain('₹2,500'); expect(h).toContain(tr('plan.recordedExpense'));
+    expect((h.match(/class="crop-plan-card"/g) || [])).toHaveLength(4); expect(h).toContain(tr('plan.costLabel')); expect(h).toContain('₹8,000–₹10,000'); expect(h).toContain('₹2,500'); expect(h).toContain(tr('plan.ownRecords')); expect(h).toContain(tr('plan.recordedExpense')); expect(h).toContain(tr('plan.recordedIncome'));
+    const noCost = renderToString(<CropPlanCard plan={{ ...plan, crops: [{ ...crop, costRangePerAcreMin: null, costRangePerAcreMax: null }] }} summary="Options." tr={tr} lang="en" />);
+    expect(noCost).not.toContain(tr('plan.costLabel'));
   });
   it('shows the top five chart crops, keeps all crops in the text alternative, and offers expand/collapse only above five', () => {
     const rows = Array.from({ length: 7 }, (_, index) => ({ crop: `crop-${index}`, label: `Crop ${index}`, value: 700 - index * 100 }));

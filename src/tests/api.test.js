@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import parse, { validateAdvisorAnswer } from '../../api/parse.js';
 import entry from '../../api/entry.js';
 import weatherAnswer from '../../api/weather-answer.js';
-import plan from '../../api/plan.js';
+import plan, { validatePlan } from '../../api/plan.js';
 import photo, { MAX_IMAGE_B64 } from '../../api/crop-photo.js';
 import { extractText, getModel, getFallbackModel, DEFAULT_MODEL, ENDPOINT, API_REVISION } from '../../api/_gemini.js';
 import { cleanText, looksLikeDose } from '../lib/aiSafety.js';
@@ -66,12 +66,19 @@ describe('/api/parse', () => {
     const input = JSON.parse(JSON.parse(f.mock.calls[0][1].body).input);
     expect(input.advisories).toHaveLength(1); expect(input.advisories[0].crop).toBe('maize'); expect(input.advisories[0].verified).toBe(false); expect(input.advisories[0].actives).toEqual([]);
   });
+  it('sends no advisory entries for an unmatched crop problem', async () => {
+    const f = vi.fn(async () => gem({ answer: 'Check field symptoms and ask KVK to confirm.' }));
+    await run(parse, { text: 'There is an unfamiliar disease on my crop.', language: 'en', context: {} }, f);
+    expect(JSON.parse(JSON.parse(f.mock.calls[0][1].body).input).advisories).toEqual([]);
+  });
   it('only permits an exact stored active dose when the matching entry is verified and requires its source citation', () => {
     const entry = { verified: true, source: { name: 'State Agricultural University', year: 2025 }, actives: [{ name: 'Testactive', dose: '2', doseUnit: 'g/L' }] };
     expect(validateAdvisorAnswer('Testactive 2 g/L. Source: State Agricultural University, 2025.', [entry])).toBe(true);
     expect(validateAdvisorAnswer('Testactive 3 g/L. Source: State Agricultural University, 2025.', [entry])).toBe(false);
     expect(validateAdvisorAnswer('Testactive 2 g/L. Source: State Agricultural University, 2025.', [{ ...entry, verified: false }])).toBe(false);
     expect(validateAdvisorAnswer('Use Roundup 2 ml/L.', [])).toBe(false);
+    expect(validateAdvisorAnswer('Use 2 g/L.', [])).toBe(false);
+    expect(validateAdvisorAnswer('Testactive 2 g/L. Source: State Agricultural University, 2025.', [{ ...entry, actives: [{ ...entry.actives[0], dose: '' }] }])).toBe(false);
   });
   it.each(['Spray 20 ml per litre.', 'Use Roundup.', 'Mix two products.', 'Guaranteed success.'])('rejects unsafe contextual advice: %s', async (answer) => {
     const r = await run(parse, { text: 'What should I do?', language: 'en', context: { today: '2026-12-10' } }, async () => gem({ answer }));
@@ -138,7 +145,8 @@ describe('/api/plan (mocked Gemini only)', () => {
   });
   it.each([
     ['dose', { whySuitable: 'Use 20 ml per litre.' }], ['brand', { risks: 'Try Roundup.' }], ['mix', { checkFieldAdvice: 'Mix two products.' }],
-    ['guarantee', { risks: 'Guaranteed profit.' }], ['price in prose', { risks: 'Costs ₹7000 per acre.' }],
+    ['guarantee', { risks: 'Guaranteed profit.' }], ['price in prose', { risks: 'Costs ₹7000 per acre.' }], ['bare unlabelled price', { risks: 'Costs could be 7000 per acre.' }],
+    ['profit figure', { risks: 'Profit may reach 12000.' }], ['market price figure', { risks: 'Market price is ₹2500.' }], ['yield figure', { risks: 'Yield may reach 4 tons.' }],
   ])('rejects unverified %s content', async (_name, patch) => {
     const value = { ...GOOD_PLAN, crops: [{ ...GOOD_PLAN_CROP, ...patch }] };
     const r = await run(plan, { text: 'Which crop?', language: 'en' }, async () => gem(value)); expect(r.code).toBe(502); expect(r.body.error).toBe('unsafe_response');
@@ -148,6 +156,7 @@ describe('/api/plan (mocked Gemini only)', () => {
     expect((await run(plan, { text: 'Which crop?' }, async () => gem({ ...GOOD_PLAN, crops: [{ ...GOOD_PLAN_CROP, costRangePerAcreMax: null }] }))).code).toBe(502);
     const noEstimate = { ...GOOD_PLAN, crops: [{ ...GOOD_PLAN_CROP, costRangePerAcreMin: null, costRangePerAcreMax: null }] };
     expect((await run(plan, { text: 'Which crop?' }, async () => gem(noEstimate))).code).toBe(200);
+    expect(validatePlan({ ...GOOD_PLAN, caveats: 'Profit depends on market price and cannot be predicted.' }, 'en')).not.toBeNull();
   });
   it('enforces the 30-second cap, size limit, empty input and safe provider failure', async () => {
     expect((await import('../../api/plan.js')).TIMEOUT_MS).toBe(30000);
