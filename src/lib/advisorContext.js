@@ -52,7 +52,7 @@ export function buildPhotoContext({ today, weatherCache = null, entries = [] }) 
   for (const row of [...entries].filter((x) => x && typeof x.crop === 'string' && typeof x.date === 'string')
     .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0))) {
     const rows = recentActivitiesByCrop[row.crop] ||= [];
-    if (rows.length < 5) rows.push({ activity: String(row.activity || '').slice(0, 80), date: row.date, note: String(row.note || '').slice(0, 100) });
+    if (rows.length < 5) rows.push({ activity: String(row.activity || '').slice(0, 80), date: row.date });
   }
   const cached = weatherCache?.w; const allowed = weatherCache?.savedAt && cached?.label && ['gps', 'manual'].includes(cached.source);
   const weather = allowed ? {
@@ -61,4 +61,14 @@ export function buildPhotoContext({ today, weatherCache = null, entries = [] }) 
     windKmh: Number.isFinite(cached.wind) ? cached.wind : null,
   } : null;
   return { today, recentActivitiesByCrop, weather };
+}
+
+/** Keep only the crop explicitly named in the farmer's photo note plus permitted weather. */
+export function scopePhotoContext(context, crop) {
+  if (!context) return undefined;
+  return {
+    today: context.today,
+    weather: context.weather || null,
+    recentActivitiesByCrop: crop ? { [crop]: (context.recentActivitiesByCrop?.[crop] || []).slice(0, 3) } : {},
+  };
 }

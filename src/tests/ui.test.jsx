@@ -82,16 +82,21 @@ describe('other screens render', () => {
     expect(h).toContain(transcript); expect(h).toContain(tr('ledger.review')); expect(h).not.toContain(tr('ledger.confirmTitle')); expect(store.list()).toHaveLength(0); expect(ledger.list()).toHaveLength(0);
   });
   it('renders no more than four plan cards, labelled estimates, and only matching farmer records', () => {
-    const crop = { cropId: 'maize', name: 'Maize', whySuitable: 'May suit local conditions.', waterNeed: 'low', durationDaysMin: 90, durationDaysMax: 120, sowingWindow: 'Local season', inputLevel: 'low', costHeads: ['seed'], costRangePerAcreMin: 8000, costRangePerAcreMax: 10000, pestsToWatch: ['fall armyworm'], checkFieldAdvice: 'Scout the field.', risks: 'Rain may vary.' };
+    const crop = { cropId: 'maize', name: 'Maize', suitability: 'May suit local conditions.', cost: { min: 8000, max: 10000 }, marketPrice: null, grossRevenue: null, risks: ['Rain may vary.'] };
     const plan = { crops: Array.from({ length: 5 }, (_, i) => ({ ...crop, cropId: `crop${i}`, name: `Crop ${i}` })), recordedFinanceByCrop: { crop0: { income: 2500, expense: 900, count: 2 } }, caveats: 'Approximate.' };
     const h = renderToString(<CropPlanCard plan={plan} summary="Options to discuss." tr={tr} lang="en" />);
     expect((h.match(/class="crop-plan-card"/g) || [])).toHaveLength(4); expect(h).toContain(tr('plan.costLabel')); expect(h).toContain('₹8,000–₹10,000'); expect(h).toContain('₹2,500'); expect(h).toContain(tr('plan.ownRecords')); expect(h).toContain(tr('plan.recordedExpense')); expect(h).toContain(tr('plan.recordedIncome'));
-    const noCost = renderToString(<CropPlanCard plan={{ ...plan, crops: [{ ...crop, costRangePerAcreMin: null, costRangePerAcreMax: null }] }} summary="Options." tr={tr} lang="en" />);
-    expect(noCost).toContain(tr('plan.costLabel')); expect(noCost).toContain(tr('plan.costUnavailable')); expect(noCost).toContain(tr('plan.yieldIncomeUnavailable'));
+    const noCost = renderToString(<CropPlanCard plan={{ ...plan, crops: [{ ...crop, cost: null, marketPrice: null, grossRevenue: null }] }} summary="Options." tr={tr} lang="en" />);
+    expect(noCost).toContain(tr('plan.costLabel')); expect(noCost).toContain(tr('plan.costUnavailable')); expect(noCost).toContain(tr('plan.revenueUnavailable'));
   });
   it('renders explicit unavailable estimates instead of empty expected-income claims', () => {
     const h = renderToString(<CropPlanCard plan={{ crops: [], caveats: 'No verified district data.' }} summary={tr('plan.noOptionsSpoken')} tr={tr} lang="mr" />);
-    expect(h).toContain(tr('plan.noOptions')); expect(h).toContain(tr('plan.yieldIncomeUnavailable')); expect(h).toContain('No verified district data.'); expect(h).not.toContain('उत्पन्नाचा अंदाज येईल');
+    expect(h).toContain(tr('plan.noOptions')); expect(h).toContain('No verified district data.'); expect(h).not.toContain('उत्पन्नाचा अंदाज येईल');
+  });
+  it('renders dated official onion yield evidence and labels unconnected cost and market inputs unavailable', () => {
+    const crop = { cropId: 'onion', name: 'कांदा (भिमा लाल, रब्बी)', suitability: 'ICAR suitability note.', soilNote: 'ICAR soil note.', yield: { tonnesPerHa: { min: 30, max: 32 }, variety: 'भिमा लाल', season: 'रब्बी', source: { name: 'ICAR', year: 2022, url: 'https://icar.gov.in/en/node/18537' } }, cost: null, marketPrice: null, grossRevenue: null, assumptions: ['Benchmark only.'], risks: ['Local conditions vary.'], missing: ['No verified price.'], source: { name: 'ICAR advisory', year: 2022, url: 'https://icar.gov.in/advisory' } };
+    const html = renderToString(<CropPlanCard plan={{ crops: [crop], caveats: 'Gross revenue not calculated.' }} summary="Unavailable." tr={tr} lang="mr" />);
+    expect(html).toContain('30–32'); expect(html).toContain('ICAR'); expect(html).toContain('2022'); expect(html).toContain(tr('plan.costUnavailable')); expect(html).toContain(tr('plan.marketUnavailable')); expect(html).toContain(tr('plan.revenueUnavailable')); expect(html).toContain('href="https://icar.gov.in/en/node/18537"');
   });
   it('combines transaction type, period and crop filters while totals stay data-based', () => {
     const today = '2026-12-10';

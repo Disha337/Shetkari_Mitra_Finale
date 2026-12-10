@@ -87,6 +87,48 @@ describe('Gemini answers and failures', () => {
     const ai = okAI('उत्तर'); const { a, handle } = mk(ai, lang); const r = await a.submit(question);
     expect(ai.ask).toHaveBeenCalledWith(question, lang); expect(r.source).toBe('ai'); expect(handle).not.toHaveBeenCalled();
   });
+  it.each([
+    ['कांद्याचे पीक आता करू का?', 'mr', 'plan'],
+    ['kandyache peek atta karu ka?', 'mr', 'plan'],
+    ['कांद्यावर थ्रिप्स आले आहेत काय करू?', 'mr', 'ai'],
+    ['पांढरी माशी कापसावर आली आहे काय करू.', 'mr', 'ai'],
+    ['What is the best way to improve cotton growth?', 'en', 'ai'],
+    ['What is the best way to improve cotton growth', 'en', 'ai'],
+    ['What pesticide should I use on onion?', 'en', 'ai'],
+    ['आज खतासाठी 25,000 रुपये खर्च झाले.', 'mr', 'finance-entry'],
+    ['कांदा विकून 25,000 रुपये मिळाले.', 'mr', 'finance-entry'],
+  ])('routes required voice transcript without punctuation dependence: %s', async (question, lang, source) => {
+    const ai = { ask: vi.fn(async () => ({ ok: true, answer: 'Inspect the field and ask KVK.' })), plan: vi.fn(async () => ({ ok: true, crops: [], followUpQuestions: [], caveats: '' })) };
+    const { a, store, handle } = mk(ai, lang); const result = await a.submit(question);
+    expect(result.source).toBe(source); expect(store.list()).toHaveLength(0);
+    if (source === 'finance-entry') { expect(result.transcript).toBe(question); expect(ai.ask).not.toHaveBeenCalled(); }
+    else if (source === 'plan') expect(ai.plan).toHaveBeenCalled();
+    else expect(ai.ask).toHaveBeenCalled();
+    expect(handle).not.toHaveBeenCalled();
+  });
+  it('keeps last-onion-irrigation recall local instead of sending diary history to Gemini', async () => {
+    const ai = okAI(); const { a, handle } = mk(ai);
+    const result = await a.submit('मी कांद्याला शेवटचे पाणी कधी दिले?');
+    expect(result.source).toBe('rule'); expect(handle).toHaveBeenCalled(); expect(ai.ask).not.toHaveBeenCalled();
+  });
+  it('sends minimal crop context and no histories or finances for general questions', async () => {
+    const ai = okAI(); const { a } = mk(ai, 'en');
+    const context = { today: '2026-12-10', season: 'rabi', location: 'Pune', crops: ['cotton', 'onion'], recentActivities: [{ crop: 'cotton', activity: 'irrigation', date: '2026-12-09', note: 'private' }, { crop: 'onion', activity: 'spray', date: '2026-12-08' }], recordedFinanceByCrop: { cotton: { income: 90000 } }, recentConversation: [{ text: 'private dialogue' }] };
+    await a.submit('What is the best way to improve cotton growth?', { context });
+    const cropContext = ai.ask.mock.calls[0][2]; expect(cropContext).toMatchObject({ crop: 'cotton', location: 'Pune' });
+    expect(cropContext.recentActivities).toHaveLength(1); expect(JSON.stringify(cropContext)).not.toMatch(/90000|private|onion/);
+    ai.ask.mockClear(); await a.submit('How can I improve soil health?', { context });
+    expect(ai.ask.mock.calls[0]).toEqual(['How can I improve soil health?', 'en']);
+  });
+  it('sends only the weather forecast to the weather answer route, never diary or finance context', async () => {
+    const ai = { askWeather: vi.fn(async () => ({ ok: true, answer: 'Conditions look less suitable. Follow the label and consult KVK.' })) };
+    const flow = createFlow({ store: createStore(mem()), today: () => '2026-12-07' });
+    const forecast = { source: 'Open-Meteo', location: 'Pune', date: '2026-12-08', two_hour_steps: [{ time: '2026-12-08T08:00', wind_kmh: 5 }] };
+    const a = createAssistant({ flow, ai, getLang: () => 'en', getWeatherForecast: async () => ({ ok: true, forecast }) });
+    const context = { recordedFinanceByCrop: { onion: { income: 88888 } }, recentActivities: [{ crop: 'onion', activity: 'spraying' }], recentConversation: [{ text: 'private chat' }] };
+    await a.submit('Can I spray onion tomorrow?', { context });
+    expect(ai.askWeather).toHaveBeenCalledWith('Can I spray onion tomorrow?', forecast, 'en');
+  });
   it('unknown question goes to AI in the selected language and is labelled source=ai', async () => {
     const ai = okAI('Answer'); const { a } = mk(ai, 'en'); const r = await a.submit('qwerty asdf'); expect(ai.ask).toHaveBeenCalledWith('qwerty asdf', 'en'); expect(r).toMatchObject({ source: 'ai', reply: 'Answer' });
   });
@@ -107,10 +149,10 @@ describe('AI client', () => {
     const f = vi.fn(async () => resp(200, { ok: true, answer: 'छान' })); const r = await createAI({ fetchImpl: f, online: () => true }).ask('प्रश्न', 'mr');
     expect(r).toEqual({ ok: true, answer: 'छान' }); expect(f.mock.calls[0][0]).toBe('/api/parse'); expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ text: 'प्रश्न', language: 'mr' });
   });
-it('preserves an exact active ingredient only when the server marks it verified', async () => {
-const f = async () => resp(200, { ok: true, answer: 'Testactive 2 g/L. Source: University 2025.', verifiedActives: true });
+it('does not honor a legacy verifiedActives response bypass', async () => {
+const f = async () => resp(200, { ok: true, answer: 'Fipronil 2 g/L. Source: University 2025.', verifiedActives: true });
 const result = await createAI({ fetchImpl: f, online: () => true }).ask('x', 'en');
-expect(result.answer).toContain('Testactive 2 g/L');
+expect(result.answer).not.toMatch(/Fipronil|2 g\/L/);
 });
   it('includes optional in-memory farm context in the existing parse endpoint request', async () => {
     const context = { today: '2026-12-10', crops: ['onion'] }; const f = vi.fn(async () => resp(200, { ok: true, answer: 'उत्तर' }));

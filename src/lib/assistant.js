@@ -9,14 +9,14 @@ import { todayISO } from './dateUtils.js';
 import { detectWeatherWorkQuestion, fallbackWeatherWorkAnswer } from './weatherWork.js';
 import { detectCropPlanningQuestion, cropIdFromName } from './cropPlanning.js';
 import { isNewFinancialStatement } from './financeParser.js';
-function cropProtectionContext(context, parsed) {
+function relevantCropContext(context, parsed) {
   if (!context) return undefined;
   const crop = parsed.crop || cropIdFromName(parsed.text);
   return {
     today: context.today, season: context.season,
-    location: context.location || null, weather: context.weather || null,
+    location: context.location || null,
     crop: crop || null,
-    recentActivities: crop ? (context.recentActivities || []).filter((row) => row.crop === crop).slice(0, 4) : [],
+    recentActivities: crop ? (context.recentActivities || []).filter((row) => row.crop === crop).slice(0, 4).map(({ crop: activityCrop, activity, date }) => ({ crop: activityCrop, activity, date })) : [],
     followUpAnswers: Array.isArray(context.followUpAnswers) ? context.followUpAnswers.slice(-3) : [],
   };
 }
@@ -91,7 +91,7 @@ export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherFore
             const request = (farmContext) => {
               const answeredCrop = farmContext?.followUpAnswers?.map((item) => cropIdFromName(item.answer)).find(Boolean);
               const forecast = answeredCrop && !forecastContext.forecast.crop ? { ...forecastContext.forecast, crop: answeredCrop } : forecastContext.forecast;
-              return ai.askWeather(text, forecast, lang, ...(farmContext ? [farmContext] : []));
+              return ai.askWeather(text, forecast, lang);
             };
             const result = await startAdvisor({ prompt: text, context, request, source: 'weather-ai', weatherMeta, onAiStart });
             return result.source === 'ai-failed' ? { source: 'weather-fallback', reply: fallbackWeatherWorkAnswer(forecastContext.forecast, lang), weatherMeta } : result;
@@ -102,12 +102,15 @@ export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherFore
         // History, activity capture and weather remain deterministic. General crop/practice questions use Gemini first.
         const explicitHistory = /\b(?:when did i|when was|what did i|what .+ did i|did i (?:water|apply|spray|sow|harvest)|last time|latest)\b/i.test(text)
           || /मैंने.*(?:कब|क्या|कौन|किस).*(?:किया|डाला|दिया|दी|की|बोया)/u.test(text);
-        const generalQuestion = /[?？]/u.test(text) && !['recall', 'weather', 'entry'].includes(intent) && !explicitHistory;
-        if (conf >= 0.6 && (['crop_question', 'crop_protection', 'practice_question'].includes(intent) || generalQuestion)) {
-          const privacySensitive = ['crop_question', 'crop_protection'].includes(intent);
-          const privacyContext = privacySensitive ? cropProtectionContext(context, { ...parse(text, todayISO()), text }) : context;
+        const generalQuestion = /[?？]/u.test(text) && !['recall', 'weather', 'entry', 'crop_planning'].includes(intent) && !explicitHistory;
+        const naturalQuestion = /\b(?:what|how|which|can i|should i|best way|what pesticide|what fungicide)\b|(?:काय करू|काय करावे|काय करावं|काय करु|कोणते वापरावे|क्या करूँ|क्या करूं|क्या करें|क्या करना चाहिए|कैसे करें|कौन सा लगाऊँ|कौनसा लगाऊँ)/iu.test(text);
+        if (conf >= 0.6 && intent !== 'recall' && intent !== 'entry' && intent !== 'weather' && intent !== 'crop_planning'
+          && (['crop_question', 'crop_protection', 'practice_question'].includes(intent) || generalQuestion || naturalQuestion)) {
+          const parsedQuestion = { ...parse(text, todayISO()), text };
+          const cropRelated = ['crop_question', 'crop_protection', 'practice_question'].includes(intent) || Boolean(cropIdFromName(text));
+          const privacyContext = cropRelated ? relevantCropContext(context, parsedQuestion) : undefined;
           const request = (ctx) => {
-            const scopedContext = privacySensitive ? cropProtectionContext(ctx || context, { ...parse(text, todayISO()), text }) : ctx;
+            const scopedContext = cropRelated ? relevantCropContext(ctx || context, parsedQuestion) : undefined;
             return ai.ask(text, getLang(), ...(scopedContext ? [scopedContext] : []));
           };
           const answer = await startAdvisor({ prompt: text, context: privacyContext, request, onAiStart });
@@ -118,7 +121,7 @@ export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherFore
         }
         const r = flow.handle(text, conf);
         if (!r.unknown) return { ...r, source: 'rule' };
-        const a = await startAdvisor({ prompt: text, context, request: (ctx) => ai.ask(text, getLang(), ...(ctx ? [ctx] : [])), onAiStart });
+        const a = await startAdvisor({ prompt: text, context: undefined, request: () => ai.ask(text, getLang()), onAiStart });
         if (a.source !== 'ai-failed') return a;
         if (AI_OFF.includes(a.error)) return { ...r, source: 'rule-fallback', aiOff: true };
         return a;

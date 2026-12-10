@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildAdvisorContext, buildPhotoContext, maharashtraSeason } from '../lib/advisorContext.js';
+import { buildAdvisorContext, buildPhotoContext, maharashtraSeason, scopePhotoContext } from '../lib/advisorContext.js';
 
 describe('local farming advice context', () => {
   it.each([
@@ -37,8 +37,10 @@ describe('local farming advice context', () => {
     const context = buildPhotoContext({ today, weatherCache: { savedAt: Date.now(), w: { label: 'Baramati', source: 'manual', temp: 24, rain: 20, wind: 9 } }, entries: [
       { crop: 'onion', activity: 'pesticide', date: today, note: 'spray logged' }, { crop: 'cotton', activity: 'weeding', date: '2026-12-01' },
     ] });
-    expect(context).toMatchObject({ today, weather: { location: 'Baramati', temperatureC: 24, rainChancePercent: 20, windKmh: 9 }, recentActivitiesByCrop: { onion: [{ activity: 'pesticide', date: today, note: 'spray logged' }] } });
+    expect(context).toMatchObject({ today, weather: { location: 'Baramati', temperatureC: 24, rainChancePercent: 20, windKmh: 9 }, recentActivitiesByCrop: { onion: [{ activity: 'pesticide', date: today }] } });
     expect(context).not.toHaveProperty('recordedFinanceByCrop');
+    const scoped = scopePhotoContext(context, 'onion'); expect(scoped.recentActivitiesByCrop).toEqual({ onion: [{ activity: 'pesticide', date: today }] }); expect(JSON.stringify(scoped)).not.toContain('cotton');
+    expect(scopePhotoContext(context, null).recentActivitiesByCrop).toEqual({});
     expect(buildPhotoContext({ today, weatherCache: { savedAt: Date.now(), w: { label: 'Baramati', source: 'unknown' } } }).weather).toBeNull();
   });
 });

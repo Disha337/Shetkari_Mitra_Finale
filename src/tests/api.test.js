@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import parse, { validateAdvisorAnswer } from '../../api/parse.js';
 import entry from '../../api/entry.js';
 import weatherAnswer from '../../api/weather-answer.js';
-import plan from '../../api/plan.js';
+import plan, { buildOnionEvidence } from '../../api/plan.js';
 import photo, { MAX_IMAGE_B64, validatePhotoSafety } from '../../api/crop-photo.js';
 import { extractText, getModel, getFallbackModel, DEFAULT_MODEL, ENDPOINT, API_REVISION } from '../../api/_gemini.js';
 import { cleanText, looksLikeDose } from '../lib/aiSafety.js';
@@ -25,7 +25,7 @@ describe('Gemini request shape (mocked network only)', () => {
     const [url, init] = f.mock.calls[0]; const b = JSON.parse(init.body);
     expect(url).toBe(ENDPOINT); expect(ENDPOINT).toBe('https://generativelanguage.googleapis.com/v1beta/interactions'); expect(init.method).toBe('POST');
     expect(init.headers['x-goog-api-key']).toBe(KEY); expect(init.headers['Api-Revision']).toBe('2026-05-20'); expect(API_REVISION).toBe('2026-05-20');
-    expect(b.model).toBe('gemini-3.5-flash-lite'); expect(b.input).toBe('कापूस?'); expect(typeof b.system_instruction).toBe('string'); expect(b.store).toBe(false);
+    expect(b.model).toBe('gemini-3.5-flash-lite'); expect(JSON.parse(b.input)).toMatchObject({ question: 'कापूस?', advisories: [] }); expect(typeof b.system_instruction).toBe('string'); expect(b.store).toBe(false);
     expect(b.response_format).toMatchObject({ type: 'text', mime_type: 'application/json' }); expect(b.response_format.schema.type).toBe('object'); expect(b.generation_config).toEqual({ thinking_level: 'low' });
   });
   it('model comes from GEMINI_MODEL, default gemini-3.5-flash-lite, never hardcoded in the request', async () => {
@@ -45,12 +45,20 @@ describe('Gemini request shape (mocked network only)', () => {
 });
 describe('/api/parse', () => {
   it('success returns the answer with the required localized expert reminder and never the key', async () => { const r = await run(parse, { text: 'टोमॅटो', language: 'hi', context: {} }, async () => gem({ answer: 'पानों की जाँच करें।' })); expect(r.code).toBe(200); expect(r.body).toEqual({ ok: true, answer: 'पानों की जाँच करें। स्थानीय पुष्टि के लिए कृषि अधिकारी या KVK से सलाह लें।' }); expect(JSON.stringify(r.body)).not.toContain(KEY); });
-  it('passes the supplied farm context and returns one validated follow-up question', async () => {
-    const context = { today: '2026-12-10', season: 'rabi', crops: ['onion'], recentActivities: [{ activity: 'irrigation' }] };
+  it('passes only the relevant crop context and a validated follow-up question', async () => {
+    const context = { today: '2026-12-10', season: 'rabi', crops: ['onion', 'cotton'], recentActivities: [{ crop: 'onion', activity: 'irrigation', date: '2026-12-09', note: 'private free text' }, { crop: 'cotton', activity: 'spray', date: '2026-12-08' }], ledgerSummary: { income: 999999 }, recentConversation: [{ text: 'private conversation' }] };
     const f = vi.fn(async () => gem({ answer: '', followUpQuestion: 'How many days since sowing?' }));
     const r = await run(parse, { text: 'What should I do about onion leaves?', language: 'en', context }, f);
     expect(r.code).toBe(200); expect(r.body).toEqual({ ok: true, answer: '', followUpQuestion: 'How many days since sowing?' });
-    const req = JSON.parse(f.mock.calls[0][1].body); expect(req.input).toContain(JSON.stringify(context)); expect(req.system_instruction).toContain('at most ONE short follow-up question');
+    const req = JSON.parse(f.mock.calls[0][1].body); const modelInput = JSON.parse(req.input);
+    expect(modelInput.context).toMatchObject({ today: '2026-12-10', season: 'rabi', crop: 'onion', recentActivities: [{ crop: 'onion', activity: 'irrigation', date: '2026-12-09' }] });
+    expect(JSON.stringify(modelInput)).not.toMatch(/999999|private free text|private conversation|cotton/);
+    expect(req.system_instruction).toContain('at most ONE short follow-up question');
+  });
+  it('omits all diary and financial context from a general question even if the client sends it', async () => {
+    const f = vi.fn(async () => gem({ answer: 'Improve soil structure with locally available organic matter and seek soil testing guidance.' }));
+    await run(parse, { text: 'How can I improve soil health?', language: 'en', context: { recordedFinanceByCrop: { cotton: { income: 99999 } }, recentActivities: [{ crop: 'cotton', activity: 'spray', note: 'private' }], recentConversation: [{ text: 'private chat' }] } }, f);
+    const request = JSON.parse(f.mock.calls[0][1].body); expect(request.input).not.toMatch(/99999|private|recordedFinance|recentConversation/);
   });
   it('requires the selected-language expert reminder, rejects extra JSON fields and unverified money amounts', async () => {
     const context = { today: '2026-12-10' };
@@ -59,21 +67,22 @@ describe('/api/parse', () => {
     expect((await run(parse, { text: 'q', context }, async () => gem({ answer: 'Check the field.', extra: true }))).body.error).toBe('bad_response');
     expect(validateAdvisorAnswer('The cost is ₹500.', [])).toBe(false);
   });
-  it('sends only crop/problem-matched unverified advisory context and adds the localized no-dose reminder', async () => {
+  it('sends only crop/problem-matched non-chemical advisory context and adds the localized no-dose reminder', async () => {
     const f = vi.fn(async () => gem({ answer: 'Inspect the maize whorl and ask KVK to confirm the cause.' }));
     const r = await run(parse, { text: 'Maize fall armyworm on leaves, what should I check?', language: 'en', context: { today: '2026-12-10' } }, f);
     expect(r.code).toBe(200); expect(r.body.advisoryNote).toContain('For a product and dose');
     const input = JSON.parse(JSON.parse(f.mock.calls[0][1].body).input);
-    expect(input.advisories).toHaveLength(1); expect(input.advisories[0].crop).toBe('maize'); expect(input.advisories[0].verified).toBe(false); expect(input.advisories[0].actives).toEqual([]);
+    expect(input.advisories).toHaveLength(1); expect(input.advisories[0].crop).toBe('maize'); expect(input.advisories[0].nonChemicalSteps.length).toBeGreaterThan(0); expect(input.advisories[0]).not.toHaveProperty('actives'); expect(input.advisories[0]).not.toHaveProperty('verified');
+    expect(JSON.parse(f.mock.calls[0][1].body).system_instruction).toContain('NO verified-advisory exception');
   });
   it('sends no advisory entries for an unmatched crop problem', async () => {
     const f = vi.fn(async () => gem({ answer: 'Check field symptoms and ask KVK to confirm.' }));
     await run(parse, { text: 'There is an unfamiliar disease on my crop.', language: 'en', context: {} }, f);
     expect(JSON.parse(JSON.parse(f.mock.calls[0][1].body).input).advisories).toEqual([]);
   });
-  it('only permits an exact stored active dose when the matching entry is verified and requires its source citation', () => {
+  it('rejects all chemical names and doses even when a legacy advisory is marked verified', () => {
     const entry = { verified: true, source: { name: 'State Agricultural University', year: 2025 }, actives: [{ name: 'Testactive', dose: '2', doseUnit: 'g/L' }] };
-    expect(validateAdvisorAnswer('Testactive 2 g/L. Source: State Agricultural University, 2025.', [entry])).toBe(true);
+    expect(validateAdvisorAnswer('Testactive 2 g/L. Source: State Agricultural University, 2025.', [entry])).toBe(false);
     expect(validateAdvisorAnswer('Testactive 3 g/L. Source: State Agricultural University, 2025.', [entry])).toBe(false);
     expect(validateAdvisorAnswer('Testactive 2 g/L. Source: State Agricultural University, 2025.', [{ ...entry, verified: false }])).toBe(false);
     expect(validateAdvisorAnswer('Use Roundup 2 ml/L.', [])).toBe(false);
@@ -87,6 +96,15 @@ describe('/api/parse', () => {
   it.each(['Use Roundup.', 'Use Fipronil for onion thrips.', 'Spray 20 ml per litre.', 'Spray weekly for three weeks.', 'Mix two products.', 'This product is registered for onion thrips.'])('rejects unsafe crop-protection output even without optional context: %s', async (answer) => {
     const r = await run(parse, { text: 'What should I do about onion thrips?', language: 'en' }, async () => gem({ answer }));
     expect(r.code).toBe(502); expect(r.body.error).toBe('unsafe_response');
+  });
+  it.each([
+    ['mr', 'फिप्रोनिल २ मिलीलीटर पाण्यात मिसळा आणि ७ दिवसांनी पुन्हा फवारणी करा।'],
+    ['hi', 'इमिडाक्लोप्रिड २ मिली प्रति लीटर मिलाकर हर ७ दिन में छिड़कें।'],
+    ['en', 'Apply Fipronil at 2 ml per litre; repeat every 7 days.'],
+    ['en', 'AcmeGuard can be used for the onion pest.'],
+  ])('rejects localized chemical, dose and schedule advice (%s)', async (language, answer) => {
+    const response = await run(parse, { text: language === 'mr' ? 'कांद्यावर थ्रिप्स आले आहेत' : language === 'hi' ? 'प्याज पर कीट हैं' : 'onion pests', language }, async () => gem({ answer }));
+    expect(response.code).toBe(502); expect(response.body.error).toBe('unsafe_response');
   });
   it('still returns useful safe crop-protection education without optional context', async () => {
     const answer = 'Inspect several plants, record how much of the field is affected, and consult your KVK for local IPM guidance.';
@@ -138,25 +156,38 @@ describe('/api/entry (mocked Gemini extraction only)', () => {
     const f = vi.fn(); const r = await run(entry, { text: 'q' }, f, {}); expect(r.code).toBe(503); expect(r.body.error).toBe('no_key'); expect(f).not.toHaveBeenCalled();
   });
 });
-describe('/api/plan (verified-data limitation)', () => {
-  it('asks district/area and soil/water details one at a time, then gives no unsupported recommendation or estimate', async () => {
+describe('/api/plan (official evidence and explicit gaps)', () => {
+  it('asks district/area and soil/water details, then returns only cited Maharashtra Rabi onion evidence', async () => {
     const f = vi.fn(); const question = 'कांद्याचे पीक आता करू का? केलं तर खर्च आणि उत्पन्न किती येईल?';
     const first = await run(plan, { text: question, language: 'mr' }, f);
     expect(first.body).toMatchObject({ ok: true, crops: [], followUpQuestions: ['तुमचा जिल्हा कोणता आणि कांदा लागवडीसाठी किती क्षेत्र आहे?'] });
-    const second = await run(plan, { text: question, language: 'mr', context: { followUpAnswers: [{ question: 'District and area?', answer: 'Pune, 2 acres' }] } }, f);
+    const second = await run(plan, { text: question, language: 'mr', context: { season: 'rabi', followUpAnswers: [{ question: 'District and area?', answer: 'Pune, 2 acres' }] } }, f);
     expect(second.body.followUpQuestions).toHaveLength(1); expect(second.body.followUpQuestions[0]).toContain('मातीचा प्रकार');
-    const final = await run(plan, { text: question, language: 'mr', context: { followUpAnswers: [{ question: 'District and area?', answer: 'Pune, 2 acres' }, { question: 'Soil and water?', answer: 'Black soil, irrigation' }] } }, f);
-    expect(final.body.followUpQuestions).toEqual([]); expect(final.body.caveats).toContain('अंदाज देत नाही');
-    for (const response of [first, second, final]) expect(response.body.crops).toEqual([]);
+    const final = await run(plan, { text: question, language: 'mr', context: { season: 'rabi', followUpAnswers: [{ question: 'District and area?', answer: 'Pune, 2 acres' }, { question: 'Soil and water?', answer: 'Black soil, irrigation' }] } }, f);
+    expect(final.body.followUpQuestions).toEqual([]); expect(final.body.caveats).toContain('खर्च व आजचा पडताळलेला बाजारभाव');
+    expect(first.body.crops).toEqual([]); expect(second.body.crops[0]).toMatchObject({ cropId: 'onion', yield: { tonnesPerHa: { min: 30, max: 32 }, variety: 'भिमा लाल' }, cost: null, marketPrice: null, grossRevenue: null });
+    expect(second.body.crops[0].yield.source.url).toContain('icar.gov.in'); expect(final.body.crops[0].source.url).toContain('icar.gov.in');
     expect(f).not.toHaveBeenCalled();
   });
-  it.each([['hi', 'आमदनी का अनुमान'], ['en', 'cannot estimate cost, yield, price, or income']])('clearly marks unavailable estimates in %s', async (language, expected) => {
+  it.each([['hi', 'कुल बिक्री-मूल्य नहीं निकाला गया'], ['en', 'cost and gross revenue are not calculated']])('clearly marks unavailable estimates in %s', async (language, expected) => {
     const r = await run(plan, { text: 'Should I plant onion?', language, context: { district: 'Pune', landArea: '2 acres', soilType: 'black', waterAvailability: 'irrigated' } }, vi.fn());
     expect(r.code).toBe(200); expect(r.body.crops).toEqual([]); expect(r.body.followUpQuestions).toEqual([]); expect(r.body.caveats).toContain(expected);
   });
   it('validates empty input and bounded context without external calls', async () => {
     const f = vi.fn(); expect((await run(plan, { text: ' ', context: {} }, f)).code).toBe(400);
     expect((await run(plan, { text: 'question', context: { note: 'x'.repeat(9001) } }, f)).code).toBe(413); expect(f).not.toHaveBeenCalled();
+  });
+  it('computes gross revenue in code only when a recent sourced mandi quote and area exist', () => {
+    const now = new Date().toISOString(); const quote = { pricePerQuintal: 2000, asOf: now, source: { name: 'Test official quote', url: 'https://example.gov/quote' } };
+    const result = buildOnionEvidence({ district: 'Pune', season: 'rabi', landAreaAcres: 2, marketQuote: quote, language: 'en' });
+    expect(result.grossRevenue.min).toBe(Math.round(30 * 0.40468564224 * 10 * 2000 * 2));
+    expect(result.marketPrice).toMatchObject({ pricePerQuintal: 2000, source: quote.source });
+    expect(buildOnionEvidence({ district: 'Pune', season: 'kharif', landAreaAcres: 2 })).toBeNull();
+    expect(buildOnionEvidence({ district: 'Unknown outside state', season: 'rabi' })).toBeNull();
+  });
+  it('does not turn an unsupported general crop-planning question into an onion recommendation', async () => {
+    const response = await run(plan, { text: 'Which crop should I plant this season?', language: 'en', context: { district: 'Pune', landArea: '2 acres', season: 'rabi', soilType: 'loam', waterAvailability: 'irrigated' } }, vi.fn());
+    expect(response.body.crops).toEqual([]); expect(response.body.unavailable[0]).toContain('cannot recommend other crops');
   });
 });
 
@@ -195,6 +226,14 @@ describe('/api/crop-photo', () => {
   it('sends text + image parts and returns the structured result', async () => {
     const f = vi.fn(async () => gem(PHOTO_OK)); const r = await run(photo, body({ note: 'पाने पिवळी' }), f); expect(r.code).toBe(200); expect(r.body.result.visibleEvidence).toContain('पिवळे');
     const b = JSON.parse(f.mock.calls[0][1].body); expect(b.input[0].type).toBe('text'); expect(b.input[1]).toMatchObject({ type: 'image', mime_type: 'image/jpeg', data: IMG }); expect(b.store).toBe(false); expect(b.generation_config.thinking_level).toBe('low');
+  });
+  it('server-scopes photo history to the named crop and whitelists limited cached weather', async () => {
+    const f = vi.fn(async () => gem(PHOTO_OK));
+    await run(photo, body({ note: 'Onion leaves', context: { today: '2026-12-10', weather: { location: 'Pune', savedMinutesAgo: 15, temperatureC: 24, rainChancePercent: 25, windKmh: 8, secret: 'drop this' }, recentActivitiesByCrop: { onion: [{ activity: 'irrigation', date: '2026-12-09', note: 'free text secret' }], cotton: [{ activity: 'spraying', date: '2026-12-08' }] }, ledgerSummary: { income: 99999 } } }), f);
+    const request = JSON.parse(f.mock.calls[0][1].body); const prompt = request.input[0].text;
+    expect(prompt).toContain('irrigation'); expect(prompt).toContain('Pune');
+    const safeContext = JSON.parse(prompt.match(/Permitted saved farm context .*?: (\{.*\})\nReturn exactly/s)[1]);
+    expect(JSON.stringify(safeContext)).not.toMatch(/free text secret|99999|spraying|drop this/);
   });
   it('no key -> 503, nothing sent', async () => { const f = vi.fn(); expect((await run(photo, body(), f, {})).code).toBe(503); expect(f).not.toHaveBeenCalled(); });
   it('validates image, type and size', async () => {

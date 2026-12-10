@@ -15,14 +15,14 @@ export function createAI({ fetchImpl = (...a) => globalThis.fetch(...a), online 
     } catch (e) { return { ok: false, error: e?.name === 'AbortError' ? (ctl.signal.reason === 'cancelled' ? 'cancelled' : 'timeout') : 'network' }; } finally { clearTimeout(tm); active.delete(id); }
   }
   return {
-    async ask(text, lang, context) { const j = await post('/api/parse', { text, language: lang, ...(context ? { context } : {}) }, TIMEOUT.ask); return j.ok ? { ok: true, answer: j.verifiedActives ? j.answer : cleanText(j.answer, lang), followUpQuestion: j.followUpQuestion, advisoryNote: j.advisoryNote, registrationNote: j.registrationNote } : j; },
+    async ask(text, lang, context) { const j = await post('/api/parse', { text, language: lang, ...(context ? { context } : {}) }, TIMEOUT.ask); return j.ok ? { ok: true, answer: cleanText(j.answer, lang), followUpQuestion: j.followUpQuestion, advisoryNote: j.advisoryNote, registrationNote: j.registrationNote } : j; },
     async askWeather(text, forecast, lang, context) {
       const j = await post('/api/weather-answer', { text, forecast, language: lang, ...(context ? { context } : {}) }, TIMEOUT.ask);
       return j.ok ? { ok: true, answer: cleanText(j.answer, lang), followUpQuestion: j.followUpQuestion } : j;
     },
     async plan(text, context, lang, planning) {
       const j = await post('/api/plan', { text, context, language: lang, waterSituation: planning.waterSituation, goal: planning.goal }, TIMEOUT.plan);
-      return j.ok ? { ok: true, crops: j.crops, caveats: j.caveats, followUpQuestions: j.followUpQuestions } : j;
+      return j.ok ? { ok: true, crops: j.crops, caveats: j.caveats, followUpQuestions: j.followUpQuestions, unavailable: j.unavailable } : j;
     },
     async photo(payload) { return post('/api/crop-photo', payload, TIMEOUT.photo); },
     cancelAll() { for (const ctl of active.values()) ctl.abort('cancelled'); },

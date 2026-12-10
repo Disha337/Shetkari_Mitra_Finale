@@ -4,6 +4,8 @@ import { appendPhotoAnswer, spokenPhoto } from '../lib/photoText.js';
 import { AI_OFF } from '../lib/ai.js';
 import { listen, speech } from '../lib/speech.js';
 import { SpeechBar } from './common.jsx';
+import { cropIdFromName } from '../lib/cropPlanning.js';
+import { scopePhotoContext } from '../lib/advisorContext.js';
 
 export const MAX_FOLLOW = 3;
 function Section({ title, items, text }) {
@@ -49,7 +51,9 @@ export function PhotoScreen({ tr, lang, ai, photoContext = null, onBack }) {
     if (busy.current || !img.current) return; busy.current = true; const rid = ++requestId.current; setStatus('working'); setErr(''); speech.stop();
     stopListen.current?.(); setVoiceListening(false);
     const answerHistory = question ? appendPhotoAnswer(follow, result?.questionsToConfirm?.[0] || tr('photo.questions'), question, MAX_FOLLOW) : follow;
-    const r = await ai.photo({ image: img.current.base64, mimeType: img.current.mimeType, language: lang, note: note.trim(), question: '', followUps: answerHistory, ...(photoContext ? { context: photoContext } : {}) });
+    const crop = cropIdFromName(note);
+    const scopedPhotoContext = scopePhotoContext(photoContext, crop);
+    const r = await ai.photo({ image: img.current.base64, mimeType: img.current.mimeType, language: lang, note: note.trim(), question: '', followUps: answerHistory, ...(scopedPhotoContext ? { context: scopedPhotoContext } : {}) });
     if (rid !== requestId.current) return;
     busy.current = false;
     if (!r.ok) { setErr(AI_OFF.includes(r.error) ? tr('photo.noKey') : ['bad_image', 'too_large', 'bad_type'].includes(r.error) ? tr('photo.badFile') : r.error === 'unsafe_response' || r.error === 'bad_response' ? tr('photo.unsafe') : tr('ai.failed')); setStatus(result ? 'done' : 'ready'); return; }

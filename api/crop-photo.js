@@ -1,12 +1,33 @@
 import { callGemini, failResponse, send, LANG_NAME, SAFETY_RULES } from './_gemini.js';
 import { cleanText, cleanList, looksLikeDose, containsProductOrBrand, containsMixingAdvice, containsSpraySchedule, containsGuarantee } from '../src/lib/aiSafety.js';
 import { BLOCKLIST, hasBlockedName } from '../src/data/blocklist.js';
+import { cropIdFromName } from '../src/lib/cropPlanning.js';
 export const TIMEOUT_MS = 90000;
 export const MAX_IMAGE_B64 = 2_500_000; // ~1.8 MB binary; client resizes far below this
 export const MAX_FOLLOWUPS = 3;
 export const MAX_CONTEXT_JSON = 6000;
 const MIME = ['image/jpeg', 'image/png', 'image/webp'];
 const EXPERT_LINE = { mr: 'फवारणीपूर्वी कृषी अधिकारी/KVK किंवा परवानाधारक विक्रेत्याशी खात्री करा; लेबल वाचा', hi: 'छिड़काव से पहले कृषि अधिकारी/KVK या लाइसेंसधारी विक्रेता से पुष्टि करें; लेबल पढ़ें', en: 'Before spraying, confirm with an agriculture officer/KVK or licensed seller; read the label.' };
+function scopedPhotoContext(raw, note) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const crop = cropIdFromName(note);
+  const context = {};
+  if (typeof raw.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.today)) context.today = raw.today;
+  const w = raw.weather;
+  if (w && typeof w === 'object' && !Array.isArray(w)) {
+    const weather = {};
+    if (typeof w.location === 'string') weather.location = w.location.slice(0, 100);
+    if (Number.isFinite(w.savedMinutesAgo) && w.savedMinutesAgo >= 0) weather.savedMinutesAgo = w.savedMinutesAgo;
+    for (const key of ['temperatureC', 'rainChancePercent', 'windKmh']) if (Number.isFinite(w[key])) weather[key] = w[key];
+    if (Object.keys(weather).length) context.weather = weather;
+  }
+  if (crop) context.recentActivitiesByCrop = {
+    [crop]: (Array.isArray(raw.recentActivitiesByCrop?.[crop]) ? raw.recentActivitiesByCrop[crop] : []).slice(0, 3)
+      .filter((row) => row && typeof row.activity === 'string' && typeof row.date === 'string')
+      .map((row) => ({ activity: row.activity.slice(0, 40), date: row.date })),
+  };
+  return Object.keys(context).length ? context : undefined;
+}
 const STR = { type: 'string' }; const STRS = { type: 'array', items: STR };
 const POSSIBILITY = { type: 'object', additionalProperties: false, properties: { name: STR, reason: STR }, required: ['name', 'reason'] };
 export const PHOTO_SCHEMA = { type: 'object', additionalProperties: false, properties: {
@@ -36,8 +57,12 @@ export default async function handler(req, res, deps = {}) {
   const note = String(b.note || '').trim().slice(0, 400);
   let contextJson = '';
   if (b.context !== undefined) {
-    try { contextJson = JSON.stringify(b.context); } catch { return send(res, 400, { ok: false, error: 'bad_context' }); }
-    if (!contextJson || contextJson.length > MAX_CONTEXT_JSON) return send(res, 413, { ok: false, error: 'context_too_large' });
+    try {
+      if (JSON.stringify(b.context).length > MAX_CONTEXT_JSON) return send(res, 413, { ok: false, error: 'context_too_large' });
+      const safeContext = scopedPhotoContext(b.context, note);
+      contextJson = safeContext ? JSON.stringify(safeContext) : '';
+    } catch { return send(res, 400, { ok: false, error: 'bad_context' }); }
+    if (contextJson.length > MAX_CONTEXT_JSON) return send(res, 413, { ok: false, error: 'context_too_large' });
   }
   const history = follow.map((f) => `Q: ${String(f.q || '').slice(0, 400)}\nA: ${String(f.a || '').slice(0, 800)}`).join('\n');
   const prompt = [
