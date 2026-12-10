@@ -1,0 +1,21 @@
+{
+  "name": "shetkari-mitra",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "vitest run",
+    "check:bundle": "node scripts/check-bundle.mjs",
+    "check:gemini": "node scripts/check-gemini.mjs"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.0",
+    "vitest": "^2.1.0"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

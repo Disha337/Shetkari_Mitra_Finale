@@ -1,0 +1,24 @@
+import React, { useState } from 'react';
+import { LANGS } from '../i18n/index.js';
+import { SpeechBar } from './common.jsx';
+
+export function SettingsScreen({ tr, lang, setLang, onSample, onDemo, onResetDemo, onExitDemo, demoMode = false, onReset, reminderOn, setReminderOn }) {
+  const [msg, setMsg] = useState(''); const [ask, setAsk] = useState(false); const [askDemo, setAskDemo] = useState(false);
+  return (<>
+    <h2>⚙️ {tr('settings.title')}</h2>
+    <section className="card"><h3>{tr('settings.language')}</h3>
+      <div className="seg" role="group">{LANGS.map((l) => <button key={l} type="button" className={l === lang ? 'on' : ''} aria-pressed={l === lang} onClick={() => setLang(l)}>{tr(`lang.${l}`)}</button>)}</div></section>
+    <section className="card"><h3>{tr('settings.voice')}</h3><SpeechBar tr={tr} lang={lang} /></section>
+    <section className="card"><h3>{tr('settings.samples')}</h3>
+      {[1, 2, 3, 4].map((n) => <button key={n} type="button" className="b light left" onClick={() => onSample(tr(`sample.${n}`))}>{tr(`sample.${n}`)}</button>)}</section>
+    <section className="card"><label className="check"><input type="checkbox" checked={reminderOn} onChange={(e) => setReminderOn(e.target.checked)} /> {tr('settings.reminderOn')}</label>
+      <p className="small">{tr('settings.noPush')}</p></section>
+    <section className="card"><h3>{tr('settings.demoTitle')}</h3><button type="button" className="b alt" onClick={() => setMsg(onDemo() ? tr('settings.demoDone') : tr('settings.demoExists'))}>{tr('settings.demo')}</button>
+      {demoMode && <><p className="banner">{tr('demo.sampleData')}</p><div className="row"><button type="button" className="b light" onClick={onExitDemo}>{tr('settings.demoExit')}</button><button type="button" className="b no" onClick={() => setAskDemo(true)}>{tr('settings.demoReset')}</button></div></>}
+      {askDemo && <div><p>{tr('settings.demoResetAsk')}</p><div className="row"><button type="button" className="b no" onClick={() => { onResetDemo(); setAskDemo(false); setMsg(tr('settings.demoResetDone')); }}>{tr('common.yes')}</button><button type="button" className="b light" onClick={() => setAskDemo(false)}>{tr('common.no')}</button></div></div>}
+      {ask ? <div><p>{tr('settings.resetAsk')}</p><div className="row"><button type="button" className="b no" onClick={() => { onReset(); setAsk(false); setMsg(tr('settings.resetDone')); }}>{tr('common.yes')}</button><button type="button" className="b light" onClick={() => setAsk(false)}>{tr('common.no')}</button></div></div>
+        : <button type="button" className="b no" onClick={() => setAsk(true)}>{tr('settings.reset')}</button>}
+      {msg && <p role="status">{msg}</p>}</section>
+    <section className="card"><h3>{tr('settings.about')}</h3><p className="small">{tr('settings.aboutText')}</p></section>
+  </>);
+}

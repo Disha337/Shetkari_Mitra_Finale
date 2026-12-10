@@ -1,0 +1,75 @@
+import { describe, it, expect, vi } from 'vitest';
+import { createAssistant } from '../lib/assistant.js';
+import { createAI } from '../lib/ai.js';
+import { createFlow } from '../lib/flow.js';
+import { createStore } from '../lib/storage.js';
+import { t } from '../i18n/index.js';
+const mem = () => { const m = {}; return { getItem: (k) => m[k] ?? null, setItem: (k, v) => { m[k] = v; }, removeItem: (k) => delete m[k] }; };
+const mk = (ai, lang = 'mr') => { const store = createStore(mem()); const flow = createFlow({ store, today: () => '2026-12-07' }); const handle = vi.spyOn(flow, 'handle'); return { store, flow, handle, a: createAssistant({ flow, ai, getLang: () => lang }) }; };
+const okAI = (answer = 'उत्तर') => ({ ask: vi.fn(async () => ({ ok: true, answer })) });
+describe('input without Web Speech (typed or externally dictated, e.g. Wispr Flow)', () => {
+  it('Web Speech is not present in this test environment', () => { expect(globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition).toBeUndefined(); });
+  it('typed text is answered by the rule engine, no AI call needed', async () => {
+    const ai = okAI(); const { a } = mk(ai); const r = await a.submit('हवामान सांगा');
+    expect(r.source).toBe('rule'); expect(r.action).toBe('weather'); expect(ai.ask).not.toHaveBeenCalled();
+  });
+  it('dictated text with stray spaces/newlines is trimmed and handled like typed', async () => {
+    const { a } = mk(okAI()); const r = await a.submit('  \n कापसाला फवारणी केली \n '); expect(r.card.pending.crop).toBe('cotton'); expect(r.awaiting).toBe('yesno');
+  });
+  it('empty or whitespace input is ignored', async () => { const { a, handle } = mk(okAI()); expect((await a.submit('   ')).ignored).toBe('empty'); expect((await a.submit('')).ignored).toBe('empty'); expect(handle).not.toHaveBeenCalled(); });
+});
+describe('no auto-submit and no double submit', () => {
+  it('creating the assistant or editing text never calls the flow; only submit() does', () => { const { handle } = mk(okAI()); expect(handle).not.toHaveBeenCalled(); });
+  it('two rapid submits process once', async () => {
+    let release; const ai = { ask: vi.fn(() => new Promise((res) => { release = () => res({ ok: true, answer: 'x' }); })) };
+    const { a, handle } = mk(ai); const p1 = a.submit('xyzzy plugh'); const p2 = a.submit('xyzzy plugh');
+    expect((await p2).ignored).toBe('busy'); release(); const r1 = await p1;
+    expect(r1.source).toBe('ai'); expect(handle).toHaveBeenCalledTimes(1); expect(ai.ask).toHaveBeenCalledTimes(1); expect(a.busy).toBe(false);
+  });
+  it('can submit again after the first finishes', async () => { const { a, handle } = mk(okAI()); await a.submit('हवामान सांगा'); await a.submit('हवामान सांगा'); expect(handle).toHaveBeenCalledTimes(2); });
+});
+describe('Gemini answers and failures', () => {
+  it('sends a normal farming question to Gemini first, preserving the selected language', async () => {
+    const ai = okAI('उत्तर'); const { a, handle } = mk(ai, 'mr'); const r = await a.submit('माझ्या उसाच्या पिकाची वाढ चांगली होण्यासाठी काय काळजी घ्यावी?');
+    expect(ai.ask).toHaveBeenCalledWith('माझ्या उसाच्या पिकाची वाढ चांगली होण्यासाठी काय काळजी घ्यावी?', 'mr'); expect(r.source).toBe('ai'); expect(handle).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['What is the best way to improve cotton growth?', 'en'],
+    ['कपास की बढ़त अच्छी करने का सबसे अच्छा तरीका क्या है?', 'hi'],
+    ['कापसाची वाढ चांगली होण्यासाठी काय करावे?', 'mr'],
+  ])('routes general question-mark question to Gemini (%s)', async (question, lang) => {
+    const ai = okAI('उत्तर'); const { a, handle } = mk(ai, lang); const r = await a.submit(question);
+    expect(ai.ask).toHaveBeenCalledWith(question, lang); expect(r.source).toBe('ai'); expect(handle).not.toHaveBeenCalled();
+  });
+  it('unknown question goes to AI in the selected language and is labelled source=ai', async () => {
+    const ai = okAI('Answer'); const { a } = mk(ai, 'en'); const r = await a.submit('qwerty asdf'); expect(ai.ask).toHaveBeenCalledWith('qwerty asdf', 'en'); expect(r).toMatchObject({ source: 'ai', reply: 'Answer' });
+  });
+  it('failure (timeout/overload) gives source ai-failed so the UI shows the Marathi failure message; typing still works', async () => {
+    const ai = { ask: async () => ({ ok: false, error: 'timeout' }) }; const { a } = mk(ai); const r = await a.submit('qwerty asdf');
+    expect(r.source).toBe('ai-failed'); expect(t('mr', 'ai.failed')).toContain('AI कडून उत्तर मिळाले नाही'); expect((await a.submit('हवामान सांगा')).source).toBe('rule');
+  });
+  it('no key / no server: falls back to the rule answer with aiOff', async () => {
+    for (const error of ['no_key', 'http404']) { const { a } = mk({ ask: async () => ({ ok: false, error }) }); const r = await a.submit('qwerty asdf'); expect(r).toMatchObject({ source: 'rule-fallback', aiOff: true, unknown: 'unclear' }); }
+  });
+  it('diary questions are never sent to the AI', async () => {
+    const ai = okAI(); const { a } = mk(ai); await a.submit('मी मक्याला पाणी कधी दिले?'); expect(ai.ask).not.toHaveBeenCalled();
+  });
+});
+describe('AI client', () => {
+  const resp = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+  it('posts to /api/parse and returns the answer', async () => {
+    const f = vi.fn(async () => resp(200, { ok: true, answer: 'छान' })); const r = await createAI({ fetchImpl: f, online: () => true }).ask('प्रश्न', 'mr');
+    expect(r).toEqual({ ok: true, answer: 'छान' }); expect(f.mock.calls[0][0]).toBe('/api/parse'); expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ text: 'प्रश्न', language: 'mr' });
+  });
+  it('client filter also blocks dose-like text', async () => { const f = async () => resp(200, { ok: true, answer: 'मिसळा 5 ml प्रति लिटर' }); const r = await createAI({ fetchImpl: f, online: () => true }).ask('x', 'mr'); expect(r.answer).not.toContain('5 ml'); });
+  it('offline, network error, http error and server 404', async () => {
+    expect((await createAI({ fetchImpl: vi.fn(), online: () => false }).ask('x', 'mr')).error).toBe('offline');
+    expect((await createAI({ fetchImpl: async () => { throw new Error('x'); }, online: () => true }).ask('x', 'mr')).error).toBe('network');
+    expect((await createAI({ fetchImpl: async () => resp(502, { ok: false, error: 'overloaded' }), online: () => true }).ask('x', 'mr')).error).toBe('overloaded');
+    expect((await createAI({ fetchImpl: async () => ({ ok: false, status: 404, json: async () => { throw new Error('html'); } }), online: () => true }).ask('x', 'mr')).error).toBe('http404');
+  });
+  it('client aborts after the timeout', async () => {
+    vi.useFakeTimers(); const f = (u, { signal }) => new Promise((_, rej) => signal.addEventListener('abort', () => rej(Object.assign(new Error('a'), { name: 'AbortError' }))));
+    const p = createAI({ fetchImpl: f, online: () => true }).ask('x', 'mr'); await vi.advanceTimersByTimeAsync(60001); expect((await p).error).toBe('timeout'); vi.useRealTimers();
+  });
+});

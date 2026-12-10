@@ -1,0 +1,218 @@
+import React, { useRef, useState } from 'react';
+import { addDays, todayISO } from '../lib/dateUtils.js';
+import { listen, getSR, speech } from '../lib/speech.js';
+import { CROPS, ACTS, cropName, actName, ordLabel, dateText, filterByCrop } from '../lib/format.js';
+import { parse } from '../lib/parser.js';
+import { parseLedgerText, parseLocalAmount } from '../lib/financeParser.js';
+import { totals } from '../lib/ledger.js';
+import { filterLedger, ledgerByCrop, ledgerObservations } from '../lib/ledgerSummary.js';
+
+const LEDGER_CROPS = ['cotton', 'sugarcane', 'maize', 'jowar', 'wheat', 'soybean', 'onion', 'tomato', 'brinjal', 'vegetable', 'other'];
+const EXPENSE_CATEGORIES = ['seeds', 'fertilizer', 'pesticide', 'labour', 'irrigation', 'transport', 'machinery', 'fuel', 'other'];
+const INCOME_CATEGORIES = ['crop_sale', 'other'];
+const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+
+function EntryRow({ e, tr, lang, store, refresh }) {
+  const [mode, setMode] = useState('view'); const [d, setD] = useState(e);
+  if (mode === 'edit') return (<div className="entry col">
+    <label className="fld">{tr('diary.crop')}<select value={d.crop} onChange={(x) => setD({ ...d, crop: x.target.value })}>{CROPS.map((c) => <option key={c} value={c}>{cropName(lang, c)}</option>)}</select></label>
+    <label className="fld">{tr('diary.activity')}<select value={d.activity} onChange={(x) => setD({ ...d, activity: x.target.value })}>{ACTS.map((a) => <option key={a} value={a}>{actName(lang, a)}</option>)}</select></label>
+    <label className="fld">{tr('diary.date')}<input type="date" value={d.date} onChange={(x) => setD({ ...d, date: x.target.value })} /></label>
+    <label className="fld">{tr('diary.note')}<textarea rows={2} value={d.note || ''} onChange={(x) => setD({ ...d, note: x.target.value })} /></label>
+    <div className="row"><button type="button" className="b" disabled={!d.date} onClick={() => { store.update(e.id, d); refresh(); setMode('view'); }}>{tr('diary.save')}</button><button type="button" className="b light" onClick={() => { setD(e); setMode('view'); }}>{tr('diary.cancel')}</button></div></div>);
+  return (<div className="entry col">
+    <div><b>{cropName(lang, e.crop)} — {ordLabel(lang, e.ordinal)} {actName(lang, e.activity)}</b> {e.sample && <span className="tag">{tr('diary.sample')}</span>}<br /><small>{dateText(lang, e.date, todayISO())}</small>{e.note && <p>{e.note}</p>}</div>
+    {mode === 'del' ? <div className="row"><span className="grow">{tr('diary.deleteAsk')}</span><button type="button" className="b no" onClick={() => { store.remove(e.id); refresh(); }}>{tr('common.yes')}</button><button type="button" className="b light" onClick={() => setMode('view')}>{tr('common.no')}</button></div>
+      : <div className="row"><button type="button" className="b light" onClick={() => setMode('edit')}>✏️ {tr('diary.edit')}</button><button type="button" className="b light" onClick={() => setMode('del')}>🗑️ {tr('diary.delete')}</button></div>}
+  </div>);
+}
+
+function DiaryCapture({ store, refresh, tr, lang }) {
+  const [text, setText] = useState(''); const [pending, setPending] = useState(null); const [status, setStatus] = useState('idle'); const [error, setError] = useState(''); const [aiBusy, setAiBusy] = useState(false); const [retryable, setRetryable] = useState(false);
+  const stop = useRef(null); const saving = useRef(false); const aiController = useRef(null);
+  const useLocalFallback = (p, raw) => {
+    if (p.intent !== 'entry') return false;
+    setPending({ crop: p.crop || '', activity: p.activity || '', date: p.date || todayISO(), dateFound: p.dateFound, ordinal: p.ordinal, note: String(raw).trim().slice(0, 160), raw: String(raw).trim().slice(0, 300) }); setStatus('confirm'); return true;
+  };
+  const review = async (raw) => {
+    if (aiController.current || !raw.trim()) return;
+    setError(''); setRetryable(false); const p = parse(raw, todayISO());
+    if (p.intent === 'entry' && p.crop && p.activity) {
+      setPending({ crop: p.crop, activity: p.activity, date: p.date || todayISO(), dateFound: p.dateFound, ordinal: p.ordinal, note: String(raw).trim().slice(0, 160), raw: String(raw).trim().slice(0, 300) }); setStatus('confirm'); return;
+    }
+    const controller = new AbortController(); aiController.current = controller; setAiBusy(true); let timedOut = false;
+    try {
+      const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 60000); let response; let payload;
+      try { response = await fetch('/api/entry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: raw, language: lang }), signal: controller.signal }); payload = await response.json().catch(() => null); }
+      finally { clearTimeout(timer); }
+      if (!response.ok || !payload?.ok || !payload.result) { setRetryable(['timeout', 'overloaded', 'network', 'empty', 'bad_json'].includes(payload?.error)); useLocalFallback(p, raw); setError(tr('diary.aiFailed')); return; }
+      const ai = payload.result;
+      if (ai.kind !== 'activity') { useLocalFallback(p, raw); setError(tr('diary.aiUnclear')); return; }
+      const ruleDate = p.intent === 'entry' && p.dateFound ? p.date : null;
+      const dateFound = Boolean(ruleDate || ai.date_offset_days !== null);
+      setPending({ crop: p.intent === 'entry' ? (p.crop || ai.crop || '') : (ai.crop || ''), activity: p.intent === 'entry' ? (p.activity || '') : '', date: ruleDate || (ai.date_offset_days !== null ? addDays(todayISO(), ai.date_offset_days) : todayISO()), dateFound, ordinal: p.ordinal, note: String(raw).trim().slice(0, 160), raw: String(raw).trim().slice(0, 300) }); setStatus('confirm');
+    } catch (e) { if (timedOut || e?.name !== 'AbortError') { setRetryable(true); useLocalFallback(p, raw); setError(tr('diary.aiFailed')); } }
+    finally { if (aiController.current === controller) { aiController.current = null; setAiBusy(false); } }
+  };
+  const cancelAI = () => { aiController.current?.abort(); aiController.current = null; setAiBusy(false); setError(''); setRetryable(false); };
+  const startVoice = () => {
+    if (!getSR()) { setError(tr('home.noSpeech')); return; }
+    stop.current?.(); setText(''); setPending(null); setError(''); setStatus('listening');
+    stop.current = listen({ lang, onInterim: (v) => setText(v), onResult: (v) => { setText(v); setStatus('idle'); review(v); }, onError: () => { setStatus('idle'); setError(tr('err.other')); } });
+  };
+  const edit = (key, value) => setPending((p) => ({ ...p, [key]: value }));
+  const save = () => { if (saving.current || !pending?.crop || !pending?.activity || !pending?.date) return; saving.current = true; setStatus('saving'); store.add(pending); refresh(); setPending(null); setText(''); setStatus('idle'); saving.current = false; };
+  return <section className="card" aria-label={tr('diary.capture')}>
+    <h3>{tr('diary.capture')}</h3><label className="fld">{tr('diary.voiceOrText')}<textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={tr('diary.example')} /></label>
+    <div className="row"><button type="button" className="b" disabled={status === 'listening' || status === 'saving' || aiBusy} onClick={startVoice}>🎤 {status === 'listening' ? tr('state.listening') : tr('diary.speak')}</button><button type="button" className="b light" disabled={!text.trim() || status === 'saving' || aiBusy} onClick={() => review(text)}>{tr('diary.review')}</button></div>
+    {aiBusy && <div className="working" role="status"><p>{tr('diary.aiWorking')}</p><button type="button" className="b no" onClick={cancelAI}>{tr('diary.aiCancel')}</button></div>}
+    {error && <p className="small err" role="alert">{error}</p>}{retryable && !aiBusy && error === tr('diary.aiFailed') && <button type="button" className="b light" onClick={() => review(text)}>{tr('diary.aiRetry')}</button>}
+    {pending && <div className="card confirm"><p><b>{tr('diary.confirmTitle')}</b></p><p className="small">{tr('diary.originalText')}: {pending.raw}</p>
+      <label className="fld">{tr('diary.crop')}<select value={pending.crop} onChange={(e) => edit('crop', e.target.value)}><option value="">{tr('diary.choose')}</option>{CROPS.map((c) => <option key={c} value={c}>{cropName(lang, c)}</option>)}</select></label>
+      <label className="fld">{tr('diary.activity')}<select value={pending.activity} onChange={(e) => edit('activity', e.target.value)}><option value="">{tr('diary.choose')}</option>{ACTS.map((a) => <option key={a} value={a}>{actName(lang, a)}</option>)}</select></label>
+      <label className="fld">{tr('diary.date')}<input type="date" value={pending.date} onChange={(e) => edit('date', e.target.value)} /></label>
+      <label className="fld">{tr('diary.note')}<textarea rows={2} value={pending.note} onChange={(e) => edit('note', e.target.value)} /></label>
+      {!pending.dateFound && <p className="small">{tr('diary.dateDefaultNotice')}</p>}
+      <div className="row"><button type="button" className="b" disabled={!pending.crop || !pending.activity || !pending.date || status === 'saving'} onClick={save}>{status === 'saving' ? tr('diary.saving') : `✅ ${tr('diary.save')}`}</button><button type="button" className="b no" onClick={() => { setPending(null); setStatus('idle'); }}>{tr('diary.cancel')}</button></div>
+    </div>}
+  </section>;
+}
+
+export function FinanceBarGraph({ title, rows, color, id, emptyText }) {
+  const visible = rows.filter((r) => Number(r.value) > 0);
+  const max = Math.max(1, ...visible.map((r) => Number(r.value)));
+  const rowHeight = 44; const width = 360; const height = visible.length * rowHeight + 20;
+  return <section id={id} className="card finance-graph" aria-label={title}>
+    <h3>{title}</h3>
+    {!visible.length ? <p className="small">{emptyText}</p> : <>
+      <svg role="img" aria-label={`${title}: ${visible.map((r) => `${r.label} ${inr(r.value)}`).join(', ')}`} viewBox={`0 0 ${width} ${height}`} width="100%" height={height}>
+        {visible.map((r, i) => { const y = i * rowHeight + 8; const barWidth = Math.max(3, (Number(r.value) / max) * 340); return <g key={r.crop}>
+          <rect x="4" y={y + 5} width="340" height="22" rx="10" fill="#e8efe5"/><rect x="4" y={y + 5} width={barWidth} height="22" rx="10" fill={color}/>
+        </g>; })}
+      </svg>
+      <ul className="number-list">{visible.map((r) => <li key={`alt-${r.crop}`}><span>{r.label}</span><b>{inr(r.value)}</b></li>)}</ul>
+    </>}
+  </section>;
+}
+
+function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode }) {
+  const [type, setType] = useState('expense'); const [amount, setAmount] = useState(''); const [note, setNote] = useState(''); const [date, setDate] = useState(todayISO());
+  const [crop, setCrop] = useState('other'); const [category, setCategory] = useState('other'); const [pending, setPending] = useState(null); const [voiceText, setVoiceText] = useState('');
+  const [err, setErr] = useState(''); const [saving, setSaving] = useState(false); const [aiBusy, setAiBusy] = useState(false); const [retryable, setRetryable] = useState(false); const [del, setDel] = useState(null); const [period, setPeriod] = useState('month'); const [filterCrop, setFilterCrop] = useState(''); const [captureOpen, setCaptureOpen] = useState(false); const [editId, setEditId] = useState(null); const [editForm, setEditForm] = useState(null);
+  const [view, setView] = useState('summary'); const [transactionLimit, setTransactionLimit] = useState(10);
+  const stop = useRef(null); const saveLock = useRef(false); const aiController = useRef(null);
+  const filtered = filterLedger(recs, { period, crop: filterCrop, today: todayISO() });
+  const tot = totals(filtered); const rs = [...recs].filter((r) => r.confirmed !== false && r.status !== 'pending' && r.status !== 'cancelled').sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+  const visibleTransactions = rs.slice(0, transactionLimit);
+  const labels = Object.fromEntries(LEDGER_CROPS.map((c) => [c, tr(c === 'other' ? 'crop.other' : `crop.${c}`)]));
+  const expenseRows = ledgerByCrop(filtered, 'expense', labels).filter((r) => r.value > 0); const incomeRows = ledgerByCrop(filtered, 'income', labels).filter((r) => r.value > 0);
+  const activities = [...entries].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt).slice(0, 12);
+  const observations = ledgerObservations(filtered, LEDGER_CROPS, labels, Object.fromEntries([...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES].map((c) => [c, tr(`ledger.category.${c}`)])));
+  const amountValue = (value) => { const parsed = parseLocalAmount(String(value ?? '')); return parsed ?? Number(String(value ?? '').replaceAll(',', '')); };
+  const saveConfirmed = () => { if (saveLock.current || !pending || !(amountValue(pending.amount) > 0) || !pending.crop || !pending.date) return; saveLock.current = true; setSaving(true); const r = ledger.add({ ...pending, amount: amountValue(pending.amount), confirmed: true });
+    if (!r) setErr(tr('ledger.badAmount')); else { setPending(null); setAmount(''); setNote(''); setVoiceText(''); refresh(); }
+    setSaving(false); saveLock.current = false; };
+  const saveEdit = () => { if (!editId || !editForm || !(amountValue(editForm.amount) > 0) || !editForm.crop || !editForm.date) return; const saved = ledger.update(editId, { ...editForm, amount: amountValue(editForm.amount) }); if (!saved) { setErr(tr('ledger.badAmount')); return; } setEditId(null); setEditForm(null); refresh(); };
+  const prepare = (candidate) => { setErr(''); if (!candidate || !['expense', 'income'].includes(candidate.type)) { setErr(tr('ledger.notFinance')); return; } setPending({ ...candidate, amount: candidate.amount || '', crop: candidate.crop || '', confirmed: false }); };
+  const extractText = async (raw) => {
+    if (aiController.current || !raw.trim()) return;
+    const p = parseLedgerText(raw, todayISO());
+    if (p?.amount && p?.crop) { prepare(p); return; }
+    const controller = new AbortController(); aiController.current = controller; setAiBusy(true); setErr(''); setRetryable(false);
+    let timedOut = false;
+    try {
+      const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 60000);
+      let response; let payload;
+      try { response = await fetch('/api/entry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: raw, language: lang }), signal: controller.signal }); payload = await response.json().catch(() => null); }
+      finally { clearTimeout(timer); }
+      if (!response.ok || !payload?.ok || !payload.result) { setRetryable(['timeout', 'overloaded', 'network', 'empty', 'bad_json'].includes(payload?.error)); if (p) prepare(p); setErr(tr('ledger.aiFailed')); return; }
+      const ai = payload.result;
+      if (!['expense', 'income'].includes(ai.kind)) { if (p) prepare(p); setErr(tr('ledger.aiUnclear')); return; }
+      const ruleDate = p?.dateFound ? p.date : null;
+      const dateFound = Boolean(ruleDate || ai.date_offset_days !== null);
+      const date = ruleDate || (ai.date_offset_days !== null ? addDays(todayISO(), ai.date_offset_days) : todayISO());
+      prepare({ ...(p || {}), type: p?.type || ai.kind, amount: p?.amount ?? ai.amount_inr ?? '', crop: p?.crop || ai.crop || '', category: p?.category && p.category !== 'other' ? p.category : (ai.category || p?.category || 'other'), date, dateFound, note: String(raw).trim().slice(0, 120), sourceText: String(raw).trim().slice(0, 300), confidence: ai.confidence });
+    } catch (e) { if (timedOut) { setRetryable(true); if (p) prepare(p); setErr(tr('ledger.aiFailed')); } else if (e?.name !== 'AbortError') { setRetryable(true); if (p) prepare(p); setErr(tr('ledger.aiFailed')); } }
+    finally { if (aiController.current === controller) { aiController.current = null; setAiBusy(false); } }
+  };
+  const cancelAI = () => { aiController.current?.abort(); aiController.current = null; setAiBusy(false); setErr(''); setRetryable(false); };
+  const parseVoiceText = () => extractText(voiceText);
+  const voice = () => { if (!getSR()) { setErr(tr('home.noSpeech')); return; } setVoiceText(''); setPending(null); setErr(''); stop.current?.(); stop.current = listen({ lang, onInterim: setVoiceText, onResult: (v) => { setVoiceText(v); void extractText(v); }, onError: () => setErr(tr('err.other')) }); };
+  const speakSummary = () => speech.speak(`${tr('ledger.totalIncome')} ${inr(tot.income)}. ${tr('ledger.totalExpense')} ${inr(tot.expense)}. ${tr('ledger.recordedDifference')} ${inr(tot.balance)}. ${tr('ledger.recordCount', { n: tot.count })}`, lang);
+  const categories = pending?.type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  const trCrop = (id) => tr(id === 'other' ? 'crop.other' : `crop.${id}`);
+  if (view === 'farm') return <>
+    <div className="finance-page-heading"><button type="button" className="b light" onClick={() => setView('summary')}>{tr('common.back')}</button><h2>{tr('ledger.farmSummary')}</h2></div>
+    {demoMode && <p className="tag" role="status">{tr('demo.sampleData')}</p>}
+    <section className="card"><div className="khrow"><span>{tr('ledger.totalIncome')}</span><b className="inc">{inr(tot.income)}</b></div><div className="khrow"><span>{tr('ledger.totalExpense')}</span><b className="exp">{inr(tot.expense)}</b></div>
+      <div className="khrow tot"><span>{tr('ledger.recordedDifference')}</span><b>{inr(tot.balance)}</b></div>
+      <p className="small">{tot.balance > 0 ? tr('ledger.recordedSurplus') : tot.balance < 0 ? tr('ledger.recordedDeficit') : tr('ledger.recordedEven')}</p>
+      <p className="small">{tr('ledger.recordCount', { n: tot.count })}. {tr('ledger.incomplete')}</p>
+      <button type="button" className="b light" onClick={speakSummary}>🔊 {tr('ledger.listen')}</button>
+    </section>
+    <section className="card"><h3>{tr('ledger.activities')}</h3>{activities.length ? activities.map((e) => <div className="entry" key={e.id}><b>{trCrop(e.crop)} · {tr(`act.${e.activity}`)}</b><span>{e.date}</span>{(demoMode || e.sample) && <span className="tag">{tr('demo.sampleData')}</span>}</div>) : <p className="small">{tr('diary.empty')}</p>}</section>
+  </>;
+  return <>
+    <section className="card khata" aria-label={tr('ledger.khata')}><h2>📘 {tr('ledger.khata')}</h2>
+      {demoMode && <p className="tag" role="status">{tr('demo.sampleData')}</p>}
+      <div className="seg" role="group" aria-label={tr('ledger.period')}>
+        {['week', 'month', 'year'].map((p) => <button key={p} type="button" aria-pressed={period === p} className={period === p ? 'on' : ''} onClick={() => setPeriod(p)}>{tr(`ledger.${p}`)}</button>)}
+      </div><label className="fld">{tr('ledger.cropFilter')}<select value={filterCrop} onChange={(e) => setFilterCrop(e.target.value)}><option value="">{tr('diary.all')}</option>{LEDGER_CROPS.map((c) => <option key={c} value={c}>{trCrop(c)}</option>)}</select></label>
+      <button type="button" className="b light" onClick={() => setView('farm')}>{tr('ledger.farmSummary')}</button>
+    </section>
+    <button type="button" className="b big" onClick={() => setCaptureOpen((open) => !open)}>＋ {tr('ledger.addRecord')}</button>
+    {captureOpen && <section className="card"><h3>{tr('ledger.voiceOrText')}</h3><label className="fld">{tr('ledger.sayIt')}<textarea rows={2} value={voiceText} onChange={(e) => setVoiceText(e.target.value)} placeholder={tr('ledger.example')} /></label>
+      <div className="row"><button type="button" className="b" disabled={aiBusy} onClick={voice}>🎤 {tr('ledger.speak')}</button><button type="button" className="b light" disabled={!voiceText.trim() || aiBusy} onClick={parseVoiceText}>{tr('ledger.review')}</button></div>
+      {aiBusy && <div className="working" role="status"><p>{tr('ledger.aiWorking')}</p><button type="button" className="b no" onClick={cancelAI}>{tr('ledger.aiCancel')}</button></div>}
+      {err && <p className="small err" role="alert">{err}</p>}{!aiBusy && retryable && err === tr('ledger.aiFailed') && <button type="button" className="b light" onClick={parseVoiceText}>{tr('ledger.aiRetry')}</button>}
+    </section>}
+    <section className="card"><div className="finance-tiles"><article><span>{tr('ledger.totalIncome')}</span><b className="inc">{inr(tot.income)}</b></article><article><span>{tr('ledger.totalExpense')}</span><b className="exp">{inr(tot.expense)}</b></article><article><span>{tr('ledger.recordedDifference')}</span><b>{inr(tot.balance)}</b></article></div><p className="small">{tr('ledger.recordCount', { n: tot.count })}</p><p className="small">{tr('ledger.incomplete')}</p><button type="button" className="b light" onClick={speakSummary}>🔊 {tr('ledger.listen')}</button></section>
+    <FinanceBarGraph id="expense-graph" title={tr('ledger.expenseByCrop')} rows={expenseRows} color="#b71c1c" emptyText={tr('ledger.chartEmpty')} />
+    <FinanceBarGraph id="income-graph" title={tr('ledger.incomeByCrop')} rows={incomeRows} color="#1B5E20" emptyText={tr('ledger.chartEmpty')} />
+    <section className="card"><div className="advice"><b>{tr('ledger.observations')}</b>{!observations.hasRecords ? <p>{tr('ledger.noObservationData')}</p> : <>
+      {observations.highestExpenseCrop && <p>{tr('ledger.noteHighestCrop', { crop: observations.highestExpenseCrop.label, amount: inr(observations.highestExpenseCrop.amount) })}</p>}
+      {observations.largestCategory && <p>{tr('ledger.noteCategoryShare', { category: observations.largestCategory.label, amount: inr(observations.largestCategory.amount), share: observations.largestCategory.share })}</p>}
+      {!!observations.recordedLossCrops.length && <p>{tr('ledger.noteRecordedLoss', { crops: observations.recordedLossCrops.map((c) => c.label).join(', ') })}</p>}
+      {!!observations.expenseWithoutIncomeCrops.length && <p>{tr('ledger.noteNoIncome', { crops: observations.expenseWithoutIncomeCrops.map((c) => c.label).join(', ') })}</p>}
+      {!!observations.noRecordsCrops.length && <p>{tr('ledger.noteNoRecords', { crops: observations.noRecordsCrops.map((c) => c.label).join(', ') })}</p>}
+      <p>{tr('ledger.considerRecording')}</p>
+    </>}</div></section>
+    <details className="card manual-details"><summary>{tr('ledger.manualEntry')}</summary><div className="seg" role="group">{['expense', 'income'].map((k) => <button key={k} type="button" aria-pressed={type === k} className={type === k ? 'on' : ''} onClick={() => { setType(k); setCategory('other'); }}>{tr(`ledger.${k}`)}</button>)}</div>
+      <label className="fld">{tr('ledger.amount')}<input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
+      <label className="fld">{tr('ledger.crop')}<select value={crop} onChange={(e) => setCrop(e.target.value)}>{LEDGER_CROPS.map((c) => <option key={c} value={c}>{trCrop(c)}</option>)}</select></label>
+      <label className="fld">{tr('ledger.category')}<select value={category} onChange={(e) => setCategory(e.target.value)}>{(type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map((c) => <option key={c} value={c}>{tr(`ledger.category.${c}`)}</option>)}</select></label>
+      <label className="fld">{tr('ledger.note')}<input value={note} maxLength={120} onChange={(e) => setNote(e.target.value)} /></label><label className="fld">{tr('ledger.date')}<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+      <button type="button" className="b" disabled={!amount || !date} onClick={() => prepare({ type, amount: amountValue(amount), crop, category, note, date })}>{tr('ledger.review')}</button>
+    </details>
+    {pending && <section className="card confirm"><h3>{tr('ledger.confirmTitle')}</h3>
+      <label className="fld">{tr('ledger.type')}<select value={pending.type} onChange={(e) => setPending({ ...pending, type: e.target.value, category: 'other' })}><option value="expense">{tr('ledger.expense')}</option><option value="income">{tr('ledger.income')}</option></select></label>
+      <label className="fld">{tr('ledger.amount')}<input inputMode="decimal" value={pending.amount ?? ''} onChange={(e) => setPending({ ...pending, amount: e.target.value })} /></label>
+      <label className="fld">{tr('ledger.crop')}<select value={pending.crop || ''} onChange={(e) => setPending({ ...pending, crop: e.target.value })}><option value="">{tr('diary.choose')}</option>{LEDGER_CROPS.map((c) => <option key={c} value={c}>{trCrop(c)}</option>)}</select></label>
+      <label className="fld">{tr('ledger.category')}<select value={categories.includes(pending.category) ? pending.category : 'other'} onChange={(e) => setPending({ ...pending, category: e.target.value })}>{categories.map((c) => <option key={c} value={c}>{tr(`ledger.category.${c}`)}</option>)}</select></label>
+      <label className="fld">{tr('ledger.note')}<input value={pending.note || ''} maxLength={120} onChange={(e) => setPending({ ...pending, note: e.target.value })} /></label>
+      <label className="fld">{tr('ledger.date')}<input type="date" value={pending.date || ''} onChange={(e) => setPending({ ...pending, date: e.target.value })} /></label>
+      {pending.dateFound === false && <p className="small">{tr('ledger.dateDefaultNotice')}</p>}
+      <div className="row"><button type="button" className="b" disabled={saving || !(amountValue(pending.amount) > 0) || !pending.crop || !pending.date} onClick={saveConfirmed}>{saving ? tr('diary.saving') : `✅ ${tr('ledger.confirmSave')}`}</button><button type="button" className="b no" disabled={saving} onClick={() => setPending(null)}>{tr('diary.cancel')}</button></div>
+    </section>}
+    {err && !captureOpen && <p className="small err" role="alert">{err}</p>}
+    <section className="card"><h3>{tr('ledger.transactions')}</h3>{rs.length ? <>{visibleTransactions.map((r) => (<div key={r.id} className="entry col"><div className="khrow"><span>{r.date} · {tr(`ledger.${r.type}`)} · {trCrop(r.crop || 'other')} · {tr(`ledger.category.${r.category || 'other'}`)}{r.note ? ` · ${r.note}` : ''} {r.sample && <span className="tag">{tr('demo.sampleData')}</span>}</span><b className={r.type === 'income' ? 'inc' : 'exp'}>{inr(r.amount)}</b></div>
+      {editId === r.id && editForm ? <><div className="seg">{['expense', 'income'].map((k) => <button key={k} type="button" aria-pressed={editForm.type === k} className={editForm.type === k ? 'on' : ''} onClick={() => setEditForm({ ...editForm, type: k, category: 'other' })}>{tr(`ledger.${k}`)}</button>)}</div><label className="fld">{tr('ledger.amount')}<input inputMode="decimal" value={editForm.amount} onChange={(e) => setEditForm({ ...editForm, amount: e.target.value })}/></label><label className="fld">{tr('ledger.crop')}<select value={editForm.crop} onChange={(e) => setEditForm({ ...editForm, crop: e.target.value })}>{LEDGER_CROPS.map((c) => <option key={c} value={c}>{trCrop(c)}</option>)}</select></label><label className="fld">{tr('ledger.category')}<select value={editForm.category} onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}>{(editForm.type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map((c) => <option key={c} value={c}>{tr(`ledger.category.${c}`)}</option>)}</select></label><label className="fld">{tr('ledger.note')}<input value={editForm.note || ''} onChange={(e) => setEditForm({ ...editForm, note: e.target.value })}/></label><label className="fld">{tr('ledger.date')}<input type="date" value={editForm.date} onChange={(e) => setEditForm({ ...editForm, date: e.target.value })}/></label><div className="row"><button type="button" className="b" onClick={saveEdit}>{tr('diary.save')}</button><button type="button" className="b light" onClick={() => { setEditId(null); setEditForm(null); }}>{tr('diary.cancel')}</button></div></>
+        : <div className="row"><button type="button" className="b light" onClick={() => { setEditId(r.id); setEditForm({ ...r }); setDel(null); }}>✏️ {tr('diary.edit')}</button>{del === r.id ? <><span className="grow">{tr('diary.deleteAsk')}</span><button type="button" className="b no" onClick={() => { ledger.remove(r.id); setDel(null); refresh(); }}>{tr('common.yes')}</button><button type="button" className="b light" onClick={() => setDel(null)}>{tr('common.no')}</button></> : <button type="button" className="b light" onClick={() => setDel(r.id)}>🗑️ {tr('diary.delete')}</button>}</div>}</div>))}{rs.length > 10 && <div className="row list-paging">{transactionLimit < rs.length && <button type="button" className="b light" onClick={() => setTransactionLimit((n) => n + 10)}>{tr('diary.showMore')}</button>}{transactionLimit > 10 && <button type="button" className="b light" onClick={() => setTransactionLimit(10)}>{tr('diary.showLess')}</button>}</div>}</> : <p>{tr('ledger.empty')}</p>}</section>
+  </>;
+}
+
+export function DiaryScreen({ entries, store, ledger, ledgerRecs, refresh, refreshLedger, tr, lang, tab, setTab, demoMode = false }) {
+  const [crop, setCrop] = useState(''); const [date, setDate] = useState(''); const [query, setQuery] = useState(''); const [entryLimit, setEntryLimit] = useState(10);
+  const list = [...filterByCrop(entries, crop)].filter((e) => (!date || e.date === date) && (!query || `${e.note || ''} ${e.activity} ${e.crop}`.toLowerCase().includes(query.toLowerCase()))).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+  return (<>
+    <h2>📒 {tr('diary.title')}</h2>
+    <div className="seg tabs" role="tablist"><button type="button" role="tab" aria-selected={tab === 'entries'} className={tab === 'entries' ? 'on' : ''} onClick={() => setTab('entries')}>{tr('diary.tabEntries')}</button><button type="button" role="tab" aria-selected={tab === 'ledger'} className={tab === 'ledger' ? 'on' : ''} onClick={() => setTab('ledger')}>{tr('diary.tabLedger')}</button></div>
+    {demoMode && <p className="banner" role="status">{tr('demo.sampleData')}</p>}
+    {tab === 'ledger' ? <LedgerPanel ledger={ledger} recs={ledgerRecs} entries={entries} refresh={refreshLedger} tr={tr} lang={lang} demoMode={demoMode} /> : <>
+      <DiaryCapture store={store} refresh={refresh} tr={tr} lang={lang} />
+      <label className="fld">{tr('diary.search')}<select value={crop} onChange={(e) => setCrop(e.target.value)}><option value="">{tr('diary.all')}</option>{CROPS.map((c) => <option key={c} value={c}>{cropName(lang, c)}</option>)}</select></label>
+      <label className="fld">{tr('diary.searchText')}<input value={query} onChange={(e) => setQuery(e.target.value)} /></label><label className="fld">{tr('diary.dateFilter')}<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+      <section className="card">{!entries.length ? <p>{tr('diary.empty')}</p> : !list.length ? <p>{tr('diary.noMatch')}</p> : <>{list.slice(0, entryLimit).map((e) => <EntryRow key={e.id + e.crop + e.activity + e.date} e={e} tr={tr} lang={lang} store={store} refresh={refresh} />)}{list.length > 10 && <div className="row list-paging">{entryLimit < list.length && <button type="button" className="b light" onClick={() => setEntryLimit((n) => n + 10)}>{tr('diary.showMore')}</button>}{entryLimit > 10 && <button type="button" className="b light" onClick={() => setEntryLimit(10)}>{tr('diary.showLess')}</button>}</div>}</>}</section>
+    </>}
+  </>);
+}

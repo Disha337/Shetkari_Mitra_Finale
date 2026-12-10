@@ -1,0 +1,16 @@
+import { describe, it, expect } from 'vitest';
+import { createLedger, totals } from '../lib/ledger.js';
+const mem = () => { const m = {}; return { getItem: (k) => m[k] ?? null, setItem: (k, v) => { m[k] = v; }, removeItem: (k) => delete m[k] }; };
+describe('ledger (expenses / income)', () => {
+  it('totals are computed in code from saved records, with exact decimals', () => {
+    const l = createLedger(mem()); l.add({ type: 'expense', amount: '0.1', date: '2026-12-01' }); l.add({ type: 'expense', amount: '0.2', date: '2026-12-01' }); l.add({ type: 'income', amount: '1000.5', date: '2026-12-02' });
+    expect(totals(l.list())).toEqual({ income: 1000.5, expense: 0.3, balance: 1000.2, count: 3 });
+  });
+  it('rejects invalid amounts, types and missing dates', () => { const l = createLedger(mem()); for (const a of [0, -5, 'abc', '', null]) expect(l.add({ type: 'expense', amount: a, date: '2026-12-01' })).toBeNull(); expect(l.add({ type: 'gift', amount: 5, date: 'x' })).toBeNull(); expect(l.add({ type: 'income', amount: 5 })).toBeNull(); expect(l.list()).toHaveLength(0); });
+  it('rejects pending records and normalizes unsupported crop/category values', () => { const l = createLedger(mem()); expect(l.add({ type: 'expense', amount: 20, date: '2026-12-01', confirmed: false })).toBeNull(); expect(l.list()).toHaveLength(0); expect(l.add({ type: 'expense', amount: 20, date: '2026-12-01', crop: 'made-up', category: 'made-up' })).toMatchObject({ crop: 'other', category: 'other', confirmed: true }); });
+  it('delete and persistence', () => { const ls = mem(); const l = createLedger(ls); const r = l.add({ type: 'income', amount: 10, date: '2026-12-01' }); expect(createLedger(ls).list()).toHaveLength(1); expect(l.remove(r.id)).toBe(true); expect(l.remove(r.id)).toBe(false); expect(totals(l.list()).balance).toBe(0); });
+  it('empty totals are zero; garbage and unconfirmed rows are skipped', () => { expect(totals([])).toEqual({ income: 0, expense: 0, balance: 0, count: 0 }); expect(totals([{ type: 'income', amount: 'x' }, { type: 'income', amount: 5 }, { type: 'expense', amount: 90, confirmed: false }])).toMatchObject({ income: 5, expense: 0, count: 1 }); });
+  it('migrates legacy entries to confirmed records with other crop/category', () => { const ls = mem(); ls.setItem('shetkari.ledger.v1', JSON.stringify([{ id: 'old', type: 'expense', amount: 25, date: '2026-12-01' }])); expect(createLedger(ls).list()[0]).toMatchObject({ crop: 'other', category: 'other', confirmed: true }); });
+  it('updates a saved confirmed entry after validating edited fields', () => { const l = createLedger(mem()); const row = l.add({ type: 'expense', amount: 10, date: '2026-12-09', crop: 'cotton', category: 'seeds' }); expect(l.update(row.id, { amount: 15, crop: 'onion', category: 'fertilizer', date: '2026-12-08', note: 'updated' })).toMatchObject({ amount: 15, crop: 'onion', date: '2026-12-08', note: 'updated', confirmed: true }); expect(l.update(row.id, { amount: -1 })).toBe(false); });
+  it('works with broken storage (memory fallback)', () => { const bad = { getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); }, removeItem() {} }; const l = createLedger(bad); l.add({ type: 'income', amount: 5, date: '2026-12-01' }); expect(l.list()).toHaveLength(1); });
+});

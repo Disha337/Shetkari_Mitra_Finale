@@ -1,0 +1,48 @@
+const KEY = 'shetkari.ledger.v1';
+export const DEMO_LEDGER_KEY = 'shetkari.demo.ledger.v1';
+const CROPS = new Set(['cotton', 'sugarcane', 'maize', 'jowar', 'wheat', 'soybean', 'onion', 'tomato', 'brinjal', 'vegetable', 'other']);
+const EXPENSE_CATEGORIES = new Set(['seeds', 'fertilizer', 'pesticide', 'labour', 'irrigation', 'transport', 'machinery', 'fuel', 'other']);
+/** Expense/income records in localStorage (memory fallback). Totals are ALWAYS computed here, never by AI. */
+export function createLedger(ls, key = KEY) {
+  let mem = []; let ok = true;
+  try { ls = ls ?? globalThis.localStorage; ls.setItem('__t', '1'); ls.removeItem('__t'); } catch { ok = false; }
+  const read = () => {
+    let records; try { records = ok ? JSON.parse(ls.getItem(key) || '[]') : mem; } catch { return []; }
+    if (!Array.isArray(records)) return [];
+    // v1 entries predate crop/category/confirmation fields; migrate in memory and persist safely on next write.
+    return records.filter((r) => r && ['expense', 'income'].includes(r.type)).map((r) => ({ crop: 'other', category: 'other', confirmed: true, ...r }));
+  };
+  const write = (a) => { if (!ok) { mem = a; return; } try { ls.setItem(key, JSON.stringify(a)); } catch { ok = false; mem = a; } };
+  return {
+    list: read,
+    add({ type, amount, note = '', date, crop = 'other', category = 'other', confirmed = true, sample = false }) {
+      const n = Number(amount);
+      if (!['expense', 'income'].includes(type) || !Number.isFinite(n) || n <= 0 || n > 1_000_000_000_000 || !/^\d{4}-\d{2}-\d{2}$/.test(date || '') || confirmed !== true) return null;
+      crop = CROPS.has(crop) ? crop : 'other';
+      const validCategory = type === 'income' ? new Set(['crop_sale', 'other']) : EXPENSE_CATEGORIES;
+      category = validCategory.has(category) ? category : 'other';
+      const rec = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, type, amount: Math.round(n * 100) / 100, note: String(note).trim().slice(0, 80), date, crop, category, confirmed: !!confirmed, sample: !!sample, createdAt: Date.now() };
+      write([...read(), rec]); return rec;
+    },
+    update(id, patch = {}) {
+      const records = read(); const index = records.findIndex((r) => r.id === id); if (index < 0) return false;
+      const current = records[index]; const type = ['expense', 'income'].includes(patch.type) ? patch.type : current.type;
+      const amount = Number(patch.amount ?? current.amount); const date = patch.date ?? current.date;
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000_000_000 || !/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return false;
+      const crops = new Set(['cotton', 'sugarcane', 'maize', 'jowar', 'wheat', 'soybean', 'onion', 'tomato', 'brinjal', 'vegetable', 'other']);
+      const expenses = new Set(['seeds', 'fertilizer', 'pesticide', 'labour', 'irrigation', 'transport', 'machinery', 'fuel', 'other']);
+      const categorySet = type === 'income' ? new Set(['crop_sale', 'other']) : expenses;
+      records[index] = { ...current, type, amount: Math.round(amount * 100) / 100, date, crop: crops.has(patch.crop) ? patch.crop : (patch.crop === undefined ? current.crop : 'other'), category: categorySet.has(patch.category) ? patch.category : (patch.category === undefined ? current.category : 'other'), note: String(patch.note ?? current.note).trim().slice(0, 80), confirmed: true };
+      write(records); return records[index];
+    },
+    remove(id) { const a = read(); const n = a.filter((r) => r.id !== id); if (n.length === a.length) return false; write(n); return true; },
+    clear() { write([]); },
+  };
+}
+/** Integer-paise arithmetic to avoid float drift. */
+export function totals(records = []) {
+  let count = 0;
+  let inc = 0, exp = 0;
+  for (const r of records) { if (r.confirmed === false || r.status === 'pending' || r.status === 'cancelled') continue; const p = Math.round(Number(r.amount) * 100); if (!Number.isFinite(p)) continue; if (r.type === 'income') inc += p; else if (r.type === 'expense') exp += p; else continue; count++; }
+  return { income: inc / 100, expense: exp / 100, balance: (inc - exp) / 100, count };
+}
