@@ -234,6 +234,12 @@ describe('/api/crop-photo', () => {
     const low = await run(photo, body(), async () => gem({ ...PHOTO_OK, likelyCrop: 'onion', cropConfidence: 0.9, likelyProblem: 'onion thrips', problemConfidence: 0.4 }), { GEMINI_API_KEY: KEY }, { advisories: [entry] });
     expect(low.body.result.verifiedAdvisory).toBeNull();
   });
+  it('passes only bounded provided diary and cached-weather context without fetching it', async () => {
+    const context = { today: '2026-12-10', recentActivitiesByCrop: { onion: [{ activity: 'spray', date: '2026-12-09' }] }, weather: { location: 'Baramati', savedMinutesAgo: 18, temperatureC: 24, rainChancePercent: 20, windKmh: 9 } };
+    const f = vi.fn(async () => gem(PHOTO_OK)); await run(photo, body({ context }), f);
+    const prompt = JSON.parse(f.mock.calls[0][1].body).input[0].text; expect(prompt).toContain('Baramati'); expect(prompt).toContain('spray'); expect(prompt).toMatch(/never invent/i);
+    expect((await run(photo, body({ context: 'x'.repeat(6001) }), vi.fn())).body.error).toBe('context_too_large');
+  });
   it('not-a-plant photo is passed through; failures give safe errors; 60 s timeout is configured', async () => {
     expect((await run(photo, body(), async () => gem({ ...PHOTO_OK, notAPlantPhoto: true, visibleEvidence: '' }))).body.result.notAPlantPhoto).toBe(true);
     expect((await run(photo, body(), async () => ({ ok: false, status: 503, json: async () => ({}) }))).body.error).toBe('overloaded');

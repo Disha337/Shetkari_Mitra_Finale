@@ -45,3 +45,20 @@ export function buildAdvisorContext({ today, weatherCache = null, entries = [], 
     recentConversation: turns.slice(-4).map(({ role, text }) => ({ role, text: String(text || '').slice(0, 500) })),
   };
 }
+
+/** Minimal, read-only context for crop-photo advice; never fetches weather or includes finances. */
+export function buildPhotoContext({ today, weatherCache = null, entries = [] }) {
+  const recentActivitiesByCrop = {};
+  for (const row of [...entries].filter((x) => x && typeof x.crop === 'string' && typeof x.date === 'string')
+    .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0))) {
+    const rows = recentActivitiesByCrop[row.crop] ||= [];
+    if (rows.length < 5) rows.push({ activity: String(row.activity || '').slice(0, 80), date: row.date, note: String(row.note || '').slice(0, 100) });
+  }
+  const cached = weatherCache?.w; const allowed = weatherCache?.savedAt && cached?.label && ['gps', 'manual'].includes(cached.source);
+  const weather = allowed ? {
+    location: String(cached.label).slice(0, 100), savedMinutesAgo: Math.max(0, Math.floor((Date.now() - weatherCache.savedAt) / 60000)),
+    temperatureC: Number.isFinite(cached.temp) ? cached.temp : null, rainChancePercent: Number.isFinite(cached.rain) ? cached.rain : null,
+    windKmh: Number.isFinite(cached.wind) ? cached.wind : null,
+  } : null;
+  return { today, recentActivitiesByCrop, weather };
+}

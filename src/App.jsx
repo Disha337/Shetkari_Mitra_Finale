@@ -9,7 +9,7 @@ import { addDays, todayISO } from './lib/dateUtils.js';
 import { listen, getSR, speech } from './lib/speech.js';
 import { getLocation, fetchWeather, lookupPlace, weatherView, loadWeatherCache, saveWeatherCache } from './lib/weather.js';
 import { getWeatherWorkForecast } from './lib/weatherWork.js';
-import { buildAdvisorContext } from './lib/advisorContext.js';
+import { buildAdvisorContext, buildPhotoContext } from './lib/advisorContext.js';
 import { loadReminder, saveReminder, reminderDue, markShown, markOptOut } from './lib/reminder.js';
 import { t, loadLang, saveLang } from './i18n/index.js';
 import { LangSwitch, NavBar, AnswerCard, ReminderCard, SpeechBar } from './components/common.jsx';
@@ -174,7 +174,7 @@ export default function App() {
         <button type="button" className="b big light" onClick={() => go('schemes')}>🏛️ {tr('schemes.title')}</button>
         <WeatherPanel compact view={wx} tr={tr} lang={lang} onOpen={openWeather} />
       </>}
-      {screen === 'photo' && <PhotoScreen tr={tr} lang={lang} ai={ai} onBack={() => setScreen('home')} />}
+      {screen === 'photo' && <PhotoScreen tr={tr} lang={lang} ai={ai} photoContext={buildPhotoContext({ today: todayISO(), weatherCache: loadWeatherCache(), entries: store.list() })} onBack={() => setScreen('home')} />}
       {screen === 'schemes' && <SchemesScreen tr={tr} lang={lang} onBack={() => setScreen('home')} />}
       {screen === 'diary' && <DiaryScreen entries={entries} store={store} ledger={ledger} ledgerRecs={ledgerRecs} refresh={refresh} refreshLedger={refreshLedger} tr={tr} lang={lang} tab={diaryTab} setTab={setDiaryTab} demoMode={demoMode} />}
       {screen === 'weather' && <WeatherPanel view={wx} tr={tr} lang={lang} onRefresh={loadWeather} onManualSearch={loadWeather} />}

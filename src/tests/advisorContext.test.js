@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildAdvisorContext, maharashtraSeason } from '../lib/advisorContext.js';
+import { buildAdvisorContext, buildPhotoContext, maharashtraSeason } from '../lib/advisorContext.js';
 
 describe('local farming advice context', () => {
   it.each([
@@ -30,5 +30,15 @@ describe('local farming advice context', () => {
   it('does not add a location or weather summary without a previously permitted cached location', () => {
     const context = buildAdvisorContext({ today: '2026-12-10', weatherCache: { savedAt: Date.now(), w: { label: 'Unknown', source: 'unknown' } } });
     expect(context.location).toBeNull(); expect(context.weather).toBeNull();
+  });
+
+  it('builds minimal crop-grouped photo diary and permitted cached weather context only', () => {
+    const today = '2026-12-10';
+    const context = buildPhotoContext({ today, weatherCache: { savedAt: Date.now(), w: { label: 'Baramati', source: 'manual', temp: 24, rain: 20, wind: 9 } }, entries: [
+      { crop: 'onion', activity: 'pesticide', date: today, note: 'spray logged' }, { crop: 'cotton', activity: 'weeding', date: '2026-12-01' },
+    ] });
+    expect(context).toMatchObject({ today, weather: { location: 'Baramati', temperatureC: 24, rainChancePercent: 20, windKmh: 9 }, recentActivitiesByCrop: { onion: [{ activity: 'pesticide', date: today, note: 'spray logged' }] } });
+    expect(context).not.toHaveProperty('recordedFinanceByCrop');
+    expect(buildPhotoContext({ today, weatherCache: { savedAt: Date.now(), w: { label: 'Baramati', source: 'unknown' } } }).weather).toBeNull();
   });
 });

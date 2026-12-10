@@ -31,7 +31,7 @@ export function PhotoResultCard({ result, tr, lang }) {
   </section>;
 }
 /** Photo assistant. The image lives only in this component's memory (never written to storage). */
-export function PhotoScreen({ tr, lang, ai, onBack }) {
+export function PhotoScreen({ tr, lang, ai, photoContext = null, onBack }) {
   const img = useRef(null);
   const [preview, setPreview] = useState(null); const [note, setNote] = useState(''); const [status, setStatus] = useState('idle');
   const [result, setResult] = useState(null); const [err, setErr] = useState(''); const [secs, setSecs] = useState(0);
@@ -47,7 +47,7 @@ export function PhotoScreen({ tr, lang, ai, onBack }) {
   }
   async function run(question) {
     if (busy.current || !img.current) return; busy.current = true; const rid = ++requestId.current; setStatus('working'); setErr(''); speech.stop();
-    const r = await ai.photo({ image: img.current.base64, mimeType: img.current.mimeType, language: lang, note: note.trim(), question, followUps: follow });
+    const r = await ai.photo({ image: img.current.base64, mimeType: img.current.mimeType, language: lang, note: note.trim(), question, followUps: follow, ...(photoContext ? { context: photoContext } : {}) });
     if (rid !== requestId.current) return;
     busy.current = false;
     if (!r.ok) { setErr(AI_OFF.includes(r.error) ? tr('photo.noKey') : ['bad_image', 'too_large', 'bad_type'].includes(r.error) ? tr('photo.badFile') : tr('ai.failed')); setStatus(result ? 'done' : 'ready'); return; }

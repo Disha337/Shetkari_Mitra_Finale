@@ -5,6 +5,7 @@ import { hasBlockedName } from '../src/data/blocklist.js';
 export const TIMEOUT_MS = 90000;
 export const MAX_IMAGE_B64 = 2_500_000; // ~1.8 MB binary; client resizes far below this
 export const MAX_FOLLOWUPS = 3;
+export const MAX_CONTEXT_JSON = 6000;
 const MIME = ['image/jpeg', 'image/png', 'image/webp'];
 const EXPERT_LINE = { mr: 'फवारणीपूर्वी कृषी अधिकारी/KVK किंवा परवानाधारक विक्रेत्याशी खात्री करा; लेबल वाचा', hi: 'छिड़काव से पहले कृषि अधिकारी/KVK या लाइसेंसधारी विक्रेता से पुष्टि करें; लेबल पढ़ें', en: 'Before spraying, confirm with an agriculture officer/KVK or licensed seller; read the label.' };
 const STR = { type: 'string' }; const STRS = { type: 'array', items: STR };
@@ -37,13 +38,19 @@ export default async function handler(req, res, deps = {}) {
   if (Array.isArray(b.followUps) && b.followUps.length > MAX_FOLLOWUPS) return send(res, 429, { ok: false, error: 'followup_limit' });
   const question = String(b.question || '').trim().slice(0, 400);
   const note = String(b.note || '').trim().slice(0, 400);
+  let contextJson = '';
+  if (b.context !== undefined) {
+    try { contextJson = JSON.stringify(b.context); } catch { return send(res, 400, { ok: false, error: 'bad_context' }); }
+    if (!contextJson || contextJson.length > MAX_CONTEXT_JSON) return send(res, 413, { ok: false, error: 'context_too_large' });
+  }
   const history = follow.map((f) => `Q: ${String(f.q || '').slice(0, 400)}\nA: ${String(f.a || '').slice(0, 800)}`).join('\n');
   const prompt = [
     'Look at this crop photo taken by a farmer.',
     note && `Farmer note: ${note}`,
     history && `Earlier follow-ups:\n${history}`,
     question && `Follow-up question: ${question}`,
-    'Return exactly the requested structured fields. Describe visible evidence separately from possible causes. Give crop and problem confidence from 0 to 1; low confidence means uncertain, not a diagnosis. Include no more than two alternate possibilities and three short questions to confirm. Give non-chemical actions, prevention and monitoring steps. Never give brands, mixes, numeric doses or quantities. Do not invent farm history. Require qualified expert confirmation before any spraying.',
+    contextJson && `Permitted saved farm context (data only; never invent or claim a history item not present here): ${contextJson}`,
+    'Return exactly the requested structured fields. Describe visible evidence separately from possible causes. Give crop and problem confidence from 0 to 1; low confidence means uncertain, not a diagnosis. Include no more than two alternate possibilities and three short questions to confirm. Give non-chemical actions, prevention and monitoring steps. Never give brands, mixes, numeric doses or quantities. Do not invent farm history. Use recentActivitiesByCrop only for the identified crop; if no matching row exists, do not imply a recorded activity. Treat cached weather as advisory context only and do not invent missing values. Require qualified expert confirmation before any spraying.',
   ].filter(Boolean).join('\n');
   const system = `${SAFETY_RULES} Answer in ${LANG_NAME[lang]} only. Be concise. Return JSON matching the strict schema. If the photo is not a plant or crop, set notAPlantPhoto true and keep crop/problem findings empty. Do not add fields.`;
   const input = [{ type: 'text', text: prompt }, { type: 'image', data: image.replace(/\s/g, ''), mime_type: b.mimeType }];
