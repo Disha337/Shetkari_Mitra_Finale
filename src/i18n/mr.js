@@ -45,6 +45,7 @@ export default {
 'photo.cardCrop': 'पीक', 'photo.cardProblem': 'समस्या', 'photo.cardWhy': 'हे का झाले असेल', 'photo.cardSolution': 'उपाय', 'photo.possibleLabel': 'शक्यता', 'photo.unknown': 'अज्ञात', 'photo.alternatives': 'इतर शक्यता', 'photo.questions': 'खात्री करण्यासाठी प्रश्न', 'photo.visible': 'फोटोत दिसणारे', 'photo.whyCauses': 'संभाव्य कारणे', 'photo.doNow': 'आत्ता काय करा', 'photo.prevention': 'प्रतिबंध', 'photo.monitor': 'पुढील दिवसांत पाहा', 'photo.expertReferral': 'फवारणीपूर्वी लेबल वाचा आणि कृषी अधिकारी/KVK कडून खात्री करा',
 'photo.medicine': 'औषध', 'photo.medicineAsk': 'औषध व प्रमाणासाठी KVK किंवा कृषी अधिकाऱ्यांशी बोला', 'photo.phi': 'काढणीपूर्व प्रतीक्षा कालावधी', 'photo.source': 'स्रोत',
 'photo.answerConfirm': 'वरील प्रश्नाचे उत्तर द्या', 'photo.voiceAnswer': 'उत्तर बोला', 'photo.voiceListening': 'ऐकत आहे…', 'photo.voiceUnavailable': 'आवाज ओळख उपलब्ध नाही. उत्तर टाइप करा.',
+'photo.unsafe': 'उत्तर सुरक्षितरीत्या तपासता आले नाही. औषध किंवा फवारणीपूर्वी KVK/कृषी अधिकाऱ्यांचा सल्ला घ्या; पुन्हा प्रयत्न करू शकता.',
 'common.cancel': 'रद्द करा', 'common.cancelled': 'विनंती रद्द केली.', 'common.retry': 'पुन्हा प्रयत्न करा',
   'photo.followPlaceholder': 'याबद्दल आणखी प्रश्न (जास्तीत जास्त ३)', 'photo.followAsk': 'विचारा', 'photo.followLeft': 'उरलेले प्रश्न: {n}', 'photo.followDone': 'प्रश्नांची मर्यादा संपली. नवीन फोटो पाठवा किंवा KVK शी बोला.',
   'photo.notPlant': 'हा पिकाचा फोटो दिसत नाही. कृपया पानाचा किंवा पिकाचा स्पष्ट फोटो पाठवा.', 'photo.privacy': 'फोटो साठवला जात नाही; तो फक्त उत्तरासाठी पाठवला जातो.',

@@ -45,6 +45,7 @@ export default {
 'photo.cardCrop': 'फसल', 'photo.cardProblem': 'समस्या', 'photo.cardWhy': 'ऐसा क्यों हुआ होगा', 'photo.cardSolution': 'उपाय', 'photo.possibleLabel': 'संभावित', 'photo.unknown': 'अज्ञात', 'photo.alternatives': 'अन्य संभावनाएँ', 'photo.questions': 'पुष्टि के सवाल', 'photo.visible': 'फोटो में दिखता है', 'photo.whyCauses': 'संभावित कारण', 'photo.doNow': 'अभी क्या करें', 'photo.prevention': 'बचाव', 'photo.monitor': 'आने वाले दिनों में देखें', 'photo.expertReferral': 'छिड़काव से पहले लेबल पढ़ें और कृषि अधिकारी/KVK से पुष्टि करें',
 'photo.medicine': 'दवा', 'photo.medicineAsk': 'दवा और मात्रा के लिए KVK या कृषि अधिकारी से बात करें', 'photo.phi': 'कटाई से पहले प्रतीक्षा अवधि', 'photo.source': 'स्रोत',
 'photo.answerConfirm': 'ऊपर दिए सवाल का जवाब दें', 'photo.voiceAnswer': 'जवाब बोलें', 'photo.voiceListening': 'सुन रहे हैं…', 'photo.voiceUnavailable': 'आवाज़ पहचान उपलब्ध नहीं है। जवाब टाइप करें।',
+'photo.unsafe': 'जवाब की सुरक्षित जाँच नहीं हो सकी। दवा या छिड़काव से पहले KVK/कृषि अधिकारी से सलाह लें; फिर कोशिश कर सकते हैं।',
 'common.cancel': 'रद्द करें', 'common.cancelled': 'अनुरोध रद्द किया गया।', 'common.retry': 'फिर से कोशिश करें',
   'photo.followPlaceholder': 'इस बारे में और सवाल (अधिकतम 3)', 'photo.followAsk': 'पूछें', 'photo.followLeft': 'बचे सवाल: {n}', 'photo.followDone': 'सवालों की सीमा पूरी हुई। नई फोटो भेजें या KVK से बात करें।',
   'photo.notPlant': 'यह फसल की फोटो नहीं दिखती। कृपया पत्ते या फसल की साफ़ फोटो भेजें।', 'photo.privacy': 'फोटो सहेजी नहीं जाती; सिर्फ़ उत्तर के लिए भेजी जाती है।',

@@ -3,7 +3,7 @@ import parse, { validateAdvisorAnswer } from '../../api/parse.js';
 import entry from '../../api/entry.js';
 import weatherAnswer from '../../api/weather-answer.js';
 import plan, { validatePlan } from '../../api/plan.js';
-import photo, { MAX_IMAGE_B64, verifiedPhotoAdvisory } from '../../api/crop-photo.js';
+import photo, { MAX_IMAGE_B64, verifiedPhotoAdvisory, validatePhotoSafety } from '../../api/crop-photo.js';
 import { extractText, getModel, getFallbackModel, DEFAULT_MODEL, ENDPOINT, API_REVISION } from '../../api/_gemini.js';
 import { cleanText, looksLikeDose } from '../lib/aiSafety.js';
 import { fitSize } from '../lib/image.js';
@@ -214,9 +214,9 @@ describe('/api/crop-photo', () => {
     await run(photo, body({ followUps: fu, question: '' }), f); const p = JSON.parse(f.mock.calls[0][1].body).input[0].text; expect(p).toContain('Q: पेरणीनंतर किती दिवस?'); expect(p).toContain('A: वीस दिवस'); expect(p).toContain('Q: किती भाग बाधित?');
     expect((await run(photo, body({ followUps: [1, 2, 3, 4].map((n) => ({ q: `q${n}`, a: 'a' })) }), vi.fn())).code).toBe(429);
   });
-  it('safety: doses in any field are removed; prompt forbids doses, mixing and brands', async () => {
+  it('safety: rejects doses in any field; prompt forbids doses, mixing and brands', async () => {
     const f = vi.fn(async () => gem({ ...PHOTO_OK, doNow: ['५ मिली प्रति लिटर फवारा', 'पाहणी करा'], expertReferral: 'Use 2% EC' })); const r = await run(photo, body(), f);
-    expect(JSON.stringify(r.body)).not.toMatch(/५ मिली|2% EC/); expect(r.body.result.doNow).toHaveLength(2);
+    expect(r.code).toBe(502); expect(r.body.error).toBe('unsafe_response'); expect(JSON.stringify(r.body)).not.toMatch(/५ मिली|2% EC/);
     const request = JSON.parse(f.mock.calls[0][1].body); const prompt = `${request.system_instruction} ${request.input[0].text}`; expect(prompt).toMatch(/doses, quantities, dilution ratios, mixes/); expect(prompt).toMatch(/Never give brands, mixes, numeric doses/); expect(prompt).toMatch(/qualified expert confirmation/);
   });
   it('preserves bounded confidence, alternatives and confirmation questions', async () => {
@@ -239,6 +239,18 @@ describe('/api/crop-photo', () => {
     const f = vi.fn(async () => gem(PHOTO_OK)); await run(photo, body({ context }), f);
     const prompt = JSON.parse(f.mock.calls[0][1].body).input[0].text; expect(prompt).toContain('Baramati'); expect(prompt).toContain('spray'); expect(prompt).toMatch(/never invent/i);
     expect((await run(photo, body({ context: 'x'.repeat(6001) }), vi.fn())).body.error).toBe('context_too_large');
+  });
+  it.each([
+    ['brand', { doNow: ['Spray Roundup today.'] }], ['dose', { doNow: ['Use 20 ml per litre.'] }], ['mix', { doNow: ['Mix two products.'] }], ['guarantee', { visibleEvidence: 'Guaranteed recovery.' }],
+  ])('rejects photo response %s injection', async (_kind, patch) => {
+    const r = await run(photo, body(), async () => gem({ ...PHOTO_OK, ...patch })); expect(r.code).toBe(502); expect(r.body.error).toBe('unsafe_response');
+  });
+  it('allows a stored generic active only for a confident matching verified entry and rejects blocklisted names', () => {
+    const entry = { crop: 'onion', problem: 'onion thrips', verified: true, actives: [{ name: 'imidacloprid', dose: 'stored', doseUnit: 'unit' }], preHarvestInterval: 'stored', safetyNotes: ['stored'], source: { name: 'source', year: 2026 } };
+    const clear = { ...PHOTO_OK, likelyCrop: 'onion', cropConfidence: 0.9, likelyProblem: 'onion thrips', problemConfidence: 0.9, visibleEvidence: 'imidacloprid residue visible' };
+    expect(validatePhotoSafety(clear, { advisories: [entry] })).toBe(true);
+    expect(validatePhotoSafety({ ...clear, problemConfidence: 0.3 }, { advisories: [entry] })).toBe(false);
+    expect(validatePhotoSafety(clear, { advisories: [entry], blockedNames: ['imidacloprid'] })).toBe(false);
   });
   it('not-a-plant photo is passed through; failures give safe errors; 60 s timeout is configured', async () => {
     expect((await run(photo, body(), async () => gem({ ...PHOTO_OK, notAPlantPhoto: true, visibleEvidence: '' }))).body.result.notAPlantPhoto).toBe(true);

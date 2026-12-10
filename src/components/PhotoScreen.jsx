@@ -52,7 +52,7 @@ export function PhotoScreen({ tr, lang, ai, photoContext = null, onBack }) {
     const r = await ai.photo({ image: img.current.base64, mimeType: img.current.mimeType, language: lang, note: note.trim(), question: '', followUps: answerHistory, ...(photoContext ? { context: photoContext } : {}) });
     if (rid !== requestId.current) return;
     busy.current = false;
-    if (!r.ok) { setErr(AI_OFF.includes(r.error) ? tr('photo.noKey') : ['bad_image', 'too_large', 'bad_type'].includes(r.error) ? tr('photo.badFile') : tr('ai.failed')); setStatus(result ? 'done' : 'ready'); return; }
+    if (!r.ok) { setErr(AI_OFF.includes(r.error) ? tr('photo.noKey') : ['bad_image', 'too_large', 'bad_type'].includes(r.error) ? tr('photo.badFile') : r.error === 'unsafe_response' || r.error === 'bad_response' ? tr('photo.unsafe') : tr('ai.failed')); setStatus(result ? 'done' : 'ready'); return; }
     setResult(r.result); setStatus('done');
     if (question) { setFollow(answerHistory); setQ(''); }
     speech.speak(spokenPhoto(r.result, lang), lang);
