@@ -47,9 +47,9 @@ const MATCHERS = [
 ];
 
 /** Return only entries whose crop and problem are both present in the question. */
-export function matchAdvisories(question) {
+export function matchAdvisories(question, entries = ADVISORIES) {
   const text = String(question || '').toLowerCase();
-  return ADVISORIES.filter((entry) => {
+  return entries.filter((entry) => {
     const rule = MATCHERS.find((candidate) => candidate.crop === entry.crop);
     return rule?.cropRe.test(text) && rule.problemRe.test(text);
   });

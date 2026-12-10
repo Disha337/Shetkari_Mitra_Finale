@@ -1,5 +1,7 @@
 import { callGemini, failResponse, send, LANG_NAME, SAFETY_RULES } from './_gemini.js';
 import { cleanText, cleanList } from '../src/lib/aiSafety.js';
+import { ADVISORIES, matchAdvisories } from '../src/data/advisories.js';
+import { hasBlockedName } from '../src/data/blocklist.js';
 export const TIMEOUT_MS = 90000;
 export const MAX_IMAGE_B64 = 2_500_000; // ~1.8 MB binary; client resizes far below this
 export const MAX_FOLLOWUPS = 3;
@@ -13,10 +15,19 @@ export const PHOTO_SCHEMA = { type: 'object', additionalProperties: false, prope
   questionsToConfirm: { type: 'array', maxItems: 3, items: STR }, expertReferral: STR,
 }, required: ['notAPlantPhoto', 'likelyCrop', 'cropConfidence', 'likelyProblem', 'problemConfidence', 'otherPossibilities', 'visibleEvidence', 'whyItHappened', 'doNow', 'prevention', 'monitor', 'questionsToConfirm', 'expertReferral'] };
 
+export function verifiedPhotoAdvisory(crop, problem, entries = ADVISORIES) {
+  const matches = matchAdvisories(`${crop || ''} ${problem || ''}`, entries);
+  return matches.find((entry) => entry.verified === true && Array.isArray(entry.actives) && entry.actives.length > 0 &&
+    entry.source?.name && entry.source?.year && typeof entry.preHarvestInterval === 'string' && entry.preHarvestInterval.trim() &&
+    Array.isArray(entry.safetyNotes) && entry.safetyNotes.length > 0 && entry.actives.every((a) => a && typeof a.name === 'string' && a.name.trim() && typeof a.dose === 'string' && a.dose.trim() && typeof a.doseUnit === 'string' && a.doseUnit.trim()) &&
+    !hasBlockedName(JSON.stringify(entry)));
+}
+
 /** POST { image(base64, no prefix), mimeType, language, note?, followUps?:[{q,a}], question? } */
 export default async function handler(req, res, deps = {}) {
   if (req.method !== 'POST') return send(res, 405, { ok: false, error: 'method' });
   const b = req.body && typeof req.body === 'object' ? req.body : {};
+  const { advisories: advisorySource, ...geminiDeps } = deps;
   const lang = ['mr', 'hi', 'en'].includes(b.language) ? b.language : 'mr';
   const image = String(b.image || '').replace(/^data:[^,]*,/, '');
   if (!image || !/^[A-Za-z0-9+/=\s]+$/.test(image)) return send(res, 400, { ok: false, error: 'bad_image' });
@@ -36,12 +47,14 @@ export default async function handler(req, res, deps = {}) {
   ].filter(Boolean).join('\n');
   const system = `${SAFETY_RULES} Answer in ${LANG_NAME[lang]} only. Be concise. Return JSON matching the strict schema. If the photo is not a plant or crop, set notAPlantPhoto true and keep crop/problem findings empty. Do not add fields.`;
   const input = [{ type: 'text', text: prompt }, { type: 'image', data: image.replace(/\s/g, ''), mime_type: b.mimeType }];
-  const r = await callGemini({ input, system, schema: PHOTO_SCHEMA, timeoutMs: TIMEOUT_MS, ...deps });
+  const r = await callGemini({ input, system, schema: PHOTO_SCHEMA, timeoutMs: TIMEOUT_MS, ...geminiDeps });
   if (!r.ok) return failResponse(res, r);
   const d = r.data || {};
   const stringList = (x, max) => Array.isArray(x) && x.length <= max && x.every((v) => typeof v === 'string');
   const possibleList = Array.isArray(d.otherPossibilities) && d.otherPossibilities.length <= 2 && d.otherPossibilities.every((p) => p && typeof p === 'object' && !Array.isArray(p) && Object.keys(p).every((k) => ['name', 'reason'].includes(k)) && typeof p.name === 'string' && typeof p.reason === 'string');
   if (!d || typeof d !== 'object' || Array.isArray(d) || Object.keys(d).some((k) => !Object.hasOwn(PHOTO_SCHEMA.properties, k)) || typeof d.notAPlantPhoto !== 'boolean' || typeof d.likelyCrop !== 'string' || !Number.isFinite(d.cropConfidence) || d.cropConfidence < 0 || d.cropConfidence > 1 || typeof d.likelyProblem !== 'string' || !Number.isFinite(d.problemConfidence) || d.problemConfidence < 0 || d.problemConfidence > 1 || !possibleList || typeof d.visibleEvidence !== 'string' || !stringList(d.whyItHappened, 8) || !stringList(d.doNow, 8) || !stringList(d.prevention, 8) || !stringList(d.monitor, 8) || !stringList(d.questionsToConfirm, 3) || typeof d.expertReferral !== 'string') return send(res, 502, { ok: false, error: 'bad_response' });
+  if (hasBlockedName(JSON.stringify(d))) return send(res, 502, { ok: false, error: 'unsafe_response' });
+  const verified = d.cropConfidence >= 0.7 && d.problemConfidence >= 0.7 ? verifiedPhotoAdvisory(d.likelyCrop, d.likelyProblem, advisorySource || ADVISORIES) : null;
   const out = {
     notAPlantPhoto: !!d.notAPlantPhoto,
     likelyCrop: cleanText(d.likelyCrop, lang).slice(0, 120),
@@ -53,6 +66,12 @@ export default async function handler(req, res, deps = {}) {
     whyItHappened: cleanList(d.whyItHappened, lang).slice(0, 6),
     doNow: cleanList(d.doNow, lang).slice(0, 6), prevention: cleanList(d.prevention, lang).slice(0, 6), monitor: cleanList(d.monitor, lang).slice(0, 6),
     questionsToConfirm: cleanList(d.questionsToConfirm, lang).slice(0, 3), expertReferral: EXPERT_LINE[lang],
+    verifiedAdvisory: verified ? {
+      actives: verified.actives.map((a) => ({ name: a.name, dose: a.dose, doseUnit: a.doseUnit })),
+      preHarvestInterval: verified.preHarvestInterval,
+      safetyNotes: verified.safetyNotes.map((x) => cleanText(x, lang)),
+      source: { name: verified.source.name, year: verified.source.year },
+    } : null,
   };
   if (!out.visibleEvidence && !out.notAPlantPhoto) return send(res, 502, { ok: false, error: 'empty' });
   return send(res, 200, { ok: true, result: out });

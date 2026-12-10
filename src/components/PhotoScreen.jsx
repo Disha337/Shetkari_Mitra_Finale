@@ -23,7 +23,9 @@ export function PhotoResultCard({ result, tr, lang }) {
         {uncertain && <><Section title={tr('photo.alternatives')} items={(result.otherPossibilities || []).map((p) => `${p.name}: ${p.reason}`)} /><Section title={tr('photo.questions')} items={result.questionsToConfirm} /></>}
       </article>
       <article className="photo-part"><h3>{tr('photo.cardWhy')}</h3><Section title={tr('photo.visible')} text={result.visibleEvidence} /><Section title={tr('photo.whyCauses')} items={result.whyItHappened} /></article>
-      <article className="photo-part"><h3>{tr('photo.cardSolution')}</h3><Section title={tr('photo.doNow')} items={result.doNow} /><Section title={tr('photo.prevention')} items={result.prevention} /><Section title={tr('photo.monitor')} items={result.monitor} /><Section title={tr('photo.expertReferral')} text={result.expertReferral || tr('photo.kvk')} /></article>
+      <article className="photo-part"><h3>{tr('photo.cardSolution')}</h3><Section title={tr('photo.doNow')} items={result.doNow} /><Section title={tr('photo.prevention')} items={result.prevention} /><Section title={tr('photo.monitor')} items={result.monitor} />
+        <div className="psec"><h3>{tr('photo.medicine')}</h3>{result.verifiedAdvisory ? <><ul>{result.verifiedAdvisory.actives.map((a, i) => <li key={i}>{a.name} {a.dose} {a.doseUnit}</li>)}<li>{tr('photo.phi')}: {result.verifiedAdvisory.preHarvestInterval}</li>{result.verifiedAdvisory.safetyNotes.map((x, i) => <li key={`s${i}`}>{x}</li>)}</ul><p>{tr('photo.source')}: {result.verifiedAdvisory.source.name}, {result.verifiedAdvisory.source.year}</p></> : <p>{tr('photo.medicineAsk')}</p>}</div>
+        <Section title={tr('photo.expertReferral')} text={result.expertReferral || tr('photo.kvk')} /></article>
     </>}
     <SpeechBar tr={tr} lang={lang} />
   </section>;

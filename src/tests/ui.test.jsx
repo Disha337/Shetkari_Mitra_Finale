@@ -49,6 +49,9 @@ describe('other screens render', () => {
     const h = renderToString(<PhotoResultCard result={result} tr={tr} lang="mr" />);
     for (const key of ['photo.cardCrop', 'photo.cardProblem', 'photo.cardWhy', 'photo.cardSolution', 'photo.possibleLabel', 'photo.alternatives', 'photo.questions']) expect(h).toContain(tr(key));
     expect((h.match(/class="photo-part"/g) || [])).toHaveLength(4); expect(h).toContain(tr('ai.label'));
+    expect(h).toContain(tr('photo.medicineAsk')); expect(h).not.toContain('STORED-DOSE');
+    const medicated = renderToString(<PhotoResultCard result={{ ...result, verifiedAdvisory: { actives: [{ name: 'Generic active', dose: 'STORED-DOSE', doseUnit: 'STORED-UNIT' }], preHarvestInterval: 'STORED-PHI', safetyNotes: ['STORED-SAFETY'], source: { name: 'Official source', year: 2026 } } }} tr={(k) => t('en', k)} lang="en" />);
+    for (const text of ['Generic active STORED-DOSE STORED-UNIT', 'STORED-PHI', 'STORED-SAFETY', 'Official source, 2026']) expect(medicated).toContain(text);
   });
   it('settings has language, demo, reset, samples, voice controls', () => { const h = renderToString(<SettingsScreen tr={tr} lang="mr" setLang={noop} onSample={noop} onDemo={noop} onReset={noop} reminderOn setReminderOn={noop} />); for (const k of ['settings.language', 'settings.demo', 'settings.reset', 'sample.1', 'speech.mute', 'speech.replay', 'speech.stop']) expect(h, k).toContain(tr(k)); });
   it('demo settings identify the sample dataset and provide exit/reset controls', () => {

@@ -3,7 +3,7 @@ import parse, { validateAdvisorAnswer } from '../../api/parse.js';
 import entry from '../../api/entry.js';
 import weatherAnswer from '../../api/weather-answer.js';
 import plan, { validatePlan } from '../../api/plan.js';
-import photo, { MAX_IMAGE_B64 } from '../../api/crop-photo.js';
+import photo, { MAX_IMAGE_B64, verifiedPhotoAdvisory } from '../../api/crop-photo.js';
 import { extractText, getModel, getFallbackModel, DEFAULT_MODEL, ENDPOINT, API_REVISION } from '../../api/_gemini.js';
 import { cleanText, looksLikeDose } from '../lib/aiSafety.js';
 import { fitSize } from '../lib/image.js';
@@ -224,6 +224,15 @@ describe('/api/crop-photo', () => {
     const r = await run(photo, body(), async () => gem(uncertain)); expect(r.body.result.cropConfidence).toBe(0.95); expect(r.body.result.problemConfidence).toBe(0.35); expect(r.body.result.otherPossibilities).toHaveLength(2);
     expect((await run(photo, body(), async () => gem({ ...uncertain, questionsToConfirm: ['a', 'b', 'c', 'd'] }))).body.error).toBe('bad_response');
     expect((await run(photo, body(), async () => gem({ ...uncertain, cropConfidence: 1.1 }))).body.error).toBe('bad_response');
+  });
+  it('only returns exact active doses with source from a matching verified advisory', async () => {
+    const entry = { crop: 'onion', problem: 'onion thrips', verified: true, actives: [{ name: 'Generic active', dose: 'STORED-DOSE', doseUnit: 'STORED-UNIT' }], preHarvestInterval: 'STORED-PHI', safetyNotes: ['STORED-SAFETY'], source: { name: 'Official source', year: 2026 } };
+    const r = await run(photo, body({ language: 'en' }), async () => gem({ ...PHOTO_OK, likelyCrop: 'onion', cropConfidence: 0.9, likelyProblem: 'onion thrips', problemConfidence: 0.91 }), { GEMINI_API_KEY: KEY }, { advisories: [entry] });
+    expect(r.body.result.verifiedAdvisory).toEqual({ actives: entry.actives, preHarvestInterval: entry.preHarvestInterval, safetyNotes: entry.safetyNotes, source: entry.source });
+    expect(verifiedPhotoAdvisory('onion', 'onion thrips', [{ ...entry, verified: false }])).toBeUndefined();
+    expect(verifiedPhotoAdvisory('maize', 'fall armyworm', [entry])).toBeUndefined();
+    const low = await run(photo, body(), async () => gem({ ...PHOTO_OK, likelyCrop: 'onion', cropConfidence: 0.9, likelyProblem: 'onion thrips', problemConfidence: 0.4 }), { GEMINI_API_KEY: KEY }, { advisories: [entry] });
+    expect(low.body.result.verifiedAdvisory).toBeNull();
   });
   it('not-a-plant photo is passed through; failures give safe errors; 60 s timeout is configured', async () => {
     expect((await run(photo, body(), async () => gem({ ...PHOTO_OK, notAPlantPhoto: true, visibleEvidence: '' }))).body.result.notAPlantPhoto).toBe(true);
