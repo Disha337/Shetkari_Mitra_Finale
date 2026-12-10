@@ -20,7 +20,7 @@ export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherFore
       advisor = { prompt, answers: [], question: followUpQuestion, request, source, weatherMeta, draft: null, state: 'answer' };
       return { source: 'ai-followup', reply: followUpQuestion, awaiting: 'slot' };
     }
-    const reply = Array.isArray(result.crops) ? { ...result, recordedFinanceByCrop: context?.recordedFinanceByCrop || {} } : result.answer;
+    const reply = Array.isArray(result.crops) ? { ...result, recordedFinanceByCrop: context?.recordedFinanceByCrop || {} } : `${result.answer || ''}${result.advisoryNote ? ` ${result.advisoryNote}` : ''}`.trim();
     return { source: Array.isArray(result.crops) ? 'plan' : source, reply, weatherMeta };
   };
   const continueAdvisor = async (text, context, onAiStart) => {
@@ -42,7 +42,7 @@ export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherFore
       advisor = { ...current, answers, question: followUpQuestion };
       return { source: 'ai-followup', reply: followUpQuestion, awaiting: 'slot' };
     }
-    const draft = Array.isArray(result.crops) ? { ...result, recordedFinanceByCrop: context?.recordedFinanceByCrop || {} } : result.answer;
+    const draft = Array.isArray(result.crops) ? { ...result, recordedFinanceByCrop: context?.recordedFinanceByCrop || {} } : `${result.answer || ''}${result.advisoryNote ? ` ${result.advisoryNote}` : ''}`.trim();
     advisor = { ...current, answers, draft, state: 'confirm' };
     const details = answers.map((item, index) => `${index + 1}. ${item.question} — ${item.answer}`).join('\n');
     return { source: 'advisor-confirm', reply: { key: 'advisor.confirmAnswers', details }, awaiting: 'yesno' };

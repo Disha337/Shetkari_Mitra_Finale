@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import parse from '../../api/parse.js';
+import parse, { validateAdvisorAnswer } from '../../api/parse.js';
 import entry from '../../api/entry.js';
 import weatherAnswer from '../../api/weather-answer.js';
 import plan from '../../api/plan.js';
@@ -51,6 +51,20 @@ describe('/api/parse', () => {
     const r = await run(parse, { text: 'What should I do about onion leaves?', language: 'en', context }, f);
     expect(r.code).toBe(200); expect(r.body).toEqual({ ok: true, answer: '', followUpQuestion: 'How many days since sowing?' });
     const req = JSON.parse(f.mock.calls[0][1].body); expect(req.input).toContain(JSON.stringify(context)); expect(req.system_instruction).toContain('at most ONE short follow-up question');
+  });
+  it('sends only crop/problem-matched unverified advisory context and adds the localized no-dose reminder', async () => {
+    const f = vi.fn(async () => gem({ answer: 'Inspect the maize whorl and ask KVK to confirm the cause.' }));
+    const r = await run(parse, { text: 'Maize fall armyworm on leaves, what should I check?', language: 'en', context: { today: '2026-12-10' } }, f);
+    expect(r.code).toBe(200); expect(r.body.advisoryNote).toContain('For a product and dose');
+    const input = JSON.parse(JSON.parse(f.mock.calls[0][1].body).input);
+    expect(input.advisories).toHaveLength(1); expect(input.advisories[0].crop).toBe('maize'); expect(input.advisories[0].verified).toBe(false); expect(input.advisories[0].actives).toEqual([]);
+  });
+  it('only permits an exact stored active dose when the matching entry is verified and requires its source citation', () => {
+    const entry = { verified: true, source: { name: 'State Agricultural University', year: 2025 }, actives: [{ name: 'Testactive', dose: '2', doseUnit: 'g/L' }] };
+    expect(validateAdvisorAnswer('Testactive 2 g/L. Source: State Agricultural University, 2025.', [entry])).toBe(true);
+    expect(validateAdvisorAnswer('Testactive 3 g/L. Source: State Agricultural University, 2025.', [entry])).toBe(false);
+    expect(validateAdvisorAnswer('Testactive 2 g/L. Source: State Agricultural University, 2025.', [{ ...entry, verified: false }])).toBe(false);
+    expect(validateAdvisorAnswer('Use Roundup 2 ml/L.', [])).toBe(false);
   });
   it.each(['Spray 20 ml per litre.', 'Use Roundup.', 'Mix two products.', 'Guaranteed success.'])('rejects unsafe contextual advice: %s', async (answer) => {
     const r = await run(parse, { text: 'What should I do?', language: 'en', context: { today: '2026-12-10' } }, async () => gem({ answer }));
