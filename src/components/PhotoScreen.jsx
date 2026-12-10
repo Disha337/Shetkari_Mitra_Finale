@@ -11,6 +11,23 @@ function Section({ title, items, text }) {
   if (list ? !list.length : !text) return null;
   return (<div className="psec"><h3>{title}</h3>{list ? <ul>{list.map((x, i) => <li key={i}>{x}</li>)}</ul> : <p>{text}</p>}</div>);
 }
+export function PhotoResultCard({ result, tr, lang }) {
+  if (!result) return null;
+  const uncertain = result.cropConfidence < 0.7 || result.problemConfidence < 0.7;
+  const finding = (value) => `${uncertain ? `${tr('photo.possibleLabel')} · ` : ''}${value || tr('photo.unknown')}`;
+  return <section className="card answer ai" aria-live="polite">
+    <div className="tag ai">{tr('ai.label')}</div>
+    {result.notAPlantPhoto ? <p className="atext">{tr('photo.notPlant')}</p> : <>
+      <article className="photo-part"><h3>{tr('photo.cardCrop')}</h3><p>{finding(result.likelyCrop)} · {Math.round((result.cropConfidence || 0) * 100)}%</p></article>
+      <article className="photo-part"><h3>{tr('photo.cardProblem')}</h3><p>{finding(result.likelyProblem)} · {Math.round((result.problemConfidence || 0) * 100)}%</p>
+        {uncertain && <><Section title={tr('photo.alternatives')} items={(result.otherPossibilities || []).map((p) => `${p.name}: ${p.reason}`)} /><Section title={tr('photo.questions')} items={result.questionsToConfirm} /></>}
+      </article>
+      <article className="photo-part"><h3>{tr('photo.cardWhy')}</h3><Section title={tr('photo.visible')} text={result.visibleEvidence} /><Section title={tr('photo.whyCauses')} items={result.whyItHappened} /></article>
+      <article className="photo-part"><h3>{tr('photo.cardSolution')}</h3><Section title={tr('photo.doNow')} items={result.doNow} /><Section title={tr('photo.prevention')} items={result.prevention} /><Section title={tr('photo.monitor')} items={result.monitor} /><Section title={tr('photo.expertReferral')} text={result.expertReferral || tr('photo.kvk')} /></article>
+    </>}
+    <SpeechBar tr={tr} lang={lang} />
+  </section>;
+}
 /** Photo assistant. The image lives only in this component's memory (never written to storage). */
 export function PhotoScreen({ tr, lang, ai, onBack }) {
   const img = useRef(null);
@@ -52,24 +69,13 @@ export function PhotoScreen({ tr, lang, ai, onBack }) {
     {status === 'working' && <div className="card working" role="status" aria-live="polite">⏳ {tr('photo.working')} <b>{tr('ai.elapsed', { n: secs })}</b></div>}
     {status === 'working' && <button type="button" className="b light" onClick={() => { requestId.current++; ai.cancelAll?.(); busy.current = false; setStatus(result ? 'done' : 'ready'); setErr(tr('common.cancelled')); }}>{tr('common.cancel')}</button>}
     {err && <div className="banner" role="alert">{err}</div>}
-    {result && <section className="card answer ai" aria-live="polite">
-      <div className="tag ai">{tr('ai.label')}</div>
-      {result.notAPlantPhoto ? <p className="atext">{tr('photo.notPlant')}</p> : <>
-        <Section title={tr('photo.crop')} text={`${result.likelyCrop || 'unknown'} · ${Math.round((result.cropConfidence || 0) * 100)}%`} />
-        <Section title={tr('photo.problemConfidence')} text={`${Math.round((result.problemConfidence || 0) * 100)}%`} />
-        <Section title={tr('photo.observations')} items={result.observations} />
-        <Section title={tr('photo.possible')} items={result.possibleExplanations} />
-        <Section title={tr('photo.uncertainty')} text={result.uncertainty} />
-        <Section title={tr('photo.next')} items={result.safeNextSteps} />
-        <Section title={tr('photo.productTypes')} items={result.productTypes} />
-        <Section title={tr('photo.confirmBeforeSpray')} text={result.expertConfirmation} />
-        <Section title={tr('photo.referral')} text={result.referral || tr('photo.kvk')} /></>}
-      <SpeechBar tr={tr} lang={lang} />
+    {result && <>
+      <PhotoResultCard result={result} tr={tr} lang={lang} />
       {!result.notAPlantPhoto && (left > 0 ? <div className="followup">
         <label className="fld">{tr('photo.followPlaceholder')}<textarea rows={2} maxLength={300} value={q} onChange={(e) => setQ(e.target.value)} /></label>
         <button type="button" className="b" disabled={!q.trim() || status === 'working'} onClick={() => run(q.trim())}>{tr('photo.followAsk')}</button>
         <p className="small">{tr('photo.followLeft', { n: left })}</p></div> : <p className="small">{tr('photo.followDone')}</p>)}
-    </section>}
+    </>}
     <p className="small">🔒 {tr('photo.privacy')}</p>
   </>);
 }

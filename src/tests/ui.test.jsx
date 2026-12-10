@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { renderToString as rts } from 'react-dom/server';
 import App from '../App.jsx';
-import { PhotoScreen } from '../components/PhotoScreen.jsx';
+import { PhotoScreen, PhotoResultCard } from '../components/PhotoScreen.jsx';
 import { SettingsScreen } from '../components/SettingsScreen.jsx';
 import { DiaryScreen, FinanceBarGraph, selectTopCropRows, selectTransactionRows } from '../components/DiaryScreen.jsx';
 import { CropPlanCard } from '../components/CropPlanCard.jsx';
@@ -44,6 +44,12 @@ describe('Home screen content (server-render smoke test, no browser)', () => {
 describe('other screens render', () => {
   const tr = (k, v) => t('mr', k, v); const noop = () => {};
   it('photo screen: camera + gallery, privacy note, no image until picked', () => { const h = renderToString(<PhotoScreen tr={tr} lang="mr" ai={{}} onBack={noop} />); expect(h).toContain('capture="environment"'); expect(h).toContain(tr('photo.gallery')); expect(h).toContain(tr('photo.privacy')); expect(h).not.toContain('<img'); });
+  it('photo answer renders four localized parts and uncertainty details below 70%', () => {
+    const result = { notAPlantPhoto: false, likelyCrop: 'कांदा', cropConfidence: 0.5, likelyProblem: 'पानांवर डाग', problemConfidence: 0.4, otherPossibilities: [{ name: 'पाण्याचा ताण', reason: 'पाने वाकली आहेत' }], visibleEvidence: 'पानांवर तपकिरी डाग', whyItHappened: ['ओलावा'], doNow: ['प्रभावित पाने तपासा'], prevention: ['शेत स्वच्छ ठेवा'], monitor: ['पुढील दिवसांत बदल नोंदवा'], questionsToConfirm: ['पेरणीला किती दिवस झाले?'], expertReferral: 'कृषी अधिकारी/KVK कडून खात्री करा' };
+    const h = renderToString(<PhotoResultCard result={result} tr={tr} lang="mr" />);
+    for (const key of ['photo.cardCrop', 'photo.cardProblem', 'photo.cardWhy', 'photo.cardSolution', 'photo.possibleLabel', 'photo.alternatives', 'photo.questions']) expect(h).toContain(tr(key));
+    expect((h.match(/class="photo-part"/g) || [])).toHaveLength(4); expect(h).toContain(tr('ai.label'));
+  });
   it('settings has language, demo, reset, samples, voice controls', () => { const h = renderToString(<SettingsScreen tr={tr} lang="mr" setLang={noop} onSample={noop} onDemo={noop} onReset={noop} reminderOn setReminderOn={noop} />); for (const k of ['settings.language', 'settings.demo', 'settings.reset', 'sample.1', 'speech.mute', 'speech.replay', 'speech.stop']) expect(h, k).toContain(tr(k)); });
   it('demo settings identify the sample dataset and provide exit/reset controls', () => {
     const h = renderToString(<SettingsScreen tr={tr} lang="mr" setLang={noop} onSample={noop} onDemo={noop} onReset={noop} onResetDemo={noop} onExitDemo={noop} demoMode reminderOn setReminderOn={noop} />);

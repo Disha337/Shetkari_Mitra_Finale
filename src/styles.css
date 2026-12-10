@@ -43,6 +43,7 @@ button.b.big{min-height:64px;font-size:20px}button.b.photo{flex-direction:column
 @media(max-width:460px){.finance-summary-grid{grid-template-columns:1fr}.finance-summary{font-size:16px}}
 .preview{display:block;max-width:100%;max-height:300px;margin:10px auto;border-radius:14px;border:3px solid var(--g)}
 .psec{margin:8px 0}.psec ul{margin:4px 0;padding-left:22px}.working{background:#fff3cd}
+.photo-part{border:1px solid #d5e6d4;border-radius:12px;padding:10px 12px;margin:10px 0;background:#fff}.photo-part>h3{margin:0 0 6px;font-size:18px}.photo-part>p,.photo-part .psec{font-size:16px}
 .check{display:flex;gap:10px;align-items:center;min-height:48px}.check input{width:28px;height:28px;flex:none}
 .reminder{border-left:6px solid var(--amber)}
 .nav{position:fixed;left:0;right:0;bottom:0;z-index:10;background:#fff;box-shadow:0 -2px 8px #0003;display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
