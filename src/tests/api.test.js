@@ -7,7 +7,7 @@ import photo, { MAX_IMAGE_B64, verifiedPhotoAdvisory } from '../../api/crop-phot
 import { extractText, getModel, getFallbackModel, DEFAULT_MODEL, ENDPOINT, API_REVISION } from '../../api/_gemini.js';
 import { cleanText, looksLikeDose } from '../lib/aiSafety.js';
 import { fitSize } from '../lib/image.js';
-import { spokenPhoto, summarizePhoto } from '../lib/photoText.js';
+import { appendPhotoAnswer, spokenPhoto, summarizePhoto } from '../lib/photoText.js';
 
 const GOOD_PLAN_CROP = { name: 'Maize', whySuitable: 'A locally common option for this season when soil moisture is adequate.', waterNeed: 'medium', durationDaysMin: 90, durationDaysMax: 120, sowingWindow: 'Local sowing window; verify with the district advisory.', inputLevel: 'medium', costHeads: ['seed', 'labour'], costRangePerAcreMin: 8000, costRangePerAcreMax: 12000, pestsToWatch: ['fall armyworm'], checkFieldAdvice: 'Check soil moisture and scout leaves before planting.', risks: 'Rainfall and local market conditions may vary.' };
 const GOOD_PLAN = { crops: [GOOD_PLAN_CROP], caveats: 'Durations and costs are approximate and depend on local conditions.', followUpQuestions: [] };
@@ -210,8 +210,8 @@ describe('/api/crop-photo', () => {
   });
   it('accepts a data: URL prefix', async () => { expect((await run(photo, body({ image: `data:image/jpeg;base64,${IMG}` }), async () => gem(PHOTO_OK))).code).toBe(200); });
   it('follow-ups are bounded to 3 and passed as context', async () => {
-    const f = vi.fn(async () => gem(PHOTO_OK)); const fu = [{ q: 'q1', a: 'a1' }, { q: 'q2', a: 'a2' }];
-    await run(photo, body({ followUps: fu, question: 'आणखी?' }), f); const p = JSON.parse(f.mock.calls[0][1].body).input[0].text; expect(p).toContain('Q: q1'); expect(p).toContain('आणखी?');
+    const f = vi.fn(async () => gem(PHOTO_OK)); const fu = [{ q: 'पेरणीनंतर किती दिवस?', a: 'वीस दिवस' }, { q: 'किती भाग बाधित?', a: 'एक चतुर्थांश' }];
+    await run(photo, body({ followUps: fu, question: '' }), f); const p = JSON.parse(f.mock.calls[0][1].body).input[0].text; expect(p).toContain('Q: पेरणीनंतर किती दिवस?'); expect(p).toContain('A: वीस दिवस'); expect(p).toContain('Q: किती भाग बाधित?');
     expect((await run(photo, body({ followUps: [1, 2, 3, 4].map((n) => ({ q: `q${n}`, a: 'a' })) }), vi.fn())).code).toBe(429);
   });
   it('safety: doses in any field are removed; prompt forbids doses, mixing and brands', async () => {
@@ -251,4 +251,8 @@ describe('safety filter / helpers', () => {
   it('leaves normal advice alone', () => { for (const s of ['Check leaves in the evening', 'पानांची पाहणी करा', 'KVK शी बोला', 'after 3 days']) expect(cleanText(s, 'en')).toBe(s); });
   it('fitSize never upscales and keeps aspect', () => { expect(fitSize(4000, 3000, 1024)).toEqual({ w: 1024, h: 768 }); expect(fitSize(500, 400, 1024)).toEqual({ w: 500, h: 400 }); expect(fitSize(0, 5)).toEqual({ w: 0, h: 0 }); });
   it('spoken photo text is short, includes referral; not-a-plant message', () => { expect(spokenPhoto(PHOTO_OK, 'mr')).toContain('KVK'); expect(spokenPhoto({ notAPlantPhoto: true }, 'en')).toMatch(/not look like a crop/); expect(summarizePhoto(PHOTO_OK).length).toBeLessThan(701); });
+  it('pairs farmer voice/text answers with the confirmation question and caps history at three', () => {
+    const one = appendPhotoAnswer([], 'Days since sowing?', 'Twenty days'); expect(one).toEqual([{ q: 'Days since sowing?', a: 'Twenty days' }]);
+    expect(appendPhotoAnswer([{ q: 'a', a: 'b' }, { q: 'c', a: 'd' }, { q: 'e', a: 'f' }], 'g', 'h')).toHaveLength(3);
+  });
 });

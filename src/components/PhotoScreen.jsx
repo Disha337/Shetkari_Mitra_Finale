@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { resizeToJpeg } from '../lib/image.js';
-import { spokenPhoto, summarizePhoto } from '../lib/photoText.js';
+import { appendPhotoAnswer, spokenPhoto } from '../lib/photoText.js';
 import { AI_OFF } from '../lib/ai.js';
-import { speech } from '../lib/speech.js';
+import { listen, speech } from '../lib/speech.js';
 import { SpeechBar } from './common.jsx';
 
 export const MAX_FOLLOW = 3;
@@ -35,8 +35,8 @@ export function PhotoScreen({ tr, lang, ai, photoContext = null, onBack }) {
   const img = useRef(null);
   const [preview, setPreview] = useState(null); const [note, setNote] = useState(''); const [status, setStatus] = useState('idle');
   const [result, setResult] = useState(null); const [err, setErr] = useState(''); const [secs, setSecs] = useState(0);
-  const [follow, setFollow] = useState([]); const [q, setQ] = useState(''); const busy = useRef(false); const requestId = useRef(0);
-  useEffect(() => () => { img.current = null; speech.stop(); }, []);
+  const [follow, setFollow] = useState([]); const [q, setQ] = useState(''); const [voiceListening, setVoiceListening] = useState(false); const [voiceError, setVoiceError] = useState(''); const stopListen = useRef(null); const busy = useRef(false); const requestId = useRef(0);
+  useEffect(() => () => { img.current = null; stopListen.current?.(); speech.stop(); }, []);
   useEffect(() => { if (status !== 'working') return undefined; setSecs(0); const id = setInterval(() => setSecs((s) => s + 1), 1000); return () => clearInterval(id); }, [status]);
 
   async function pick(e) {
@@ -47,13 +47,20 @@ export function PhotoScreen({ tr, lang, ai, photoContext = null, onBack }) {
   }
   async function run(question) {
     if (busy.current || !img.current) return; busy.current = true; const rid = ++requestId.current; setStatus('working'); setErr(''); speech.stop();
-    const r = await ai.photo({ image: img.current.base64, mimeType: img.current.mimeType, language: lang, note: note.trim(), question, followUps: follow, ...(photoContext ? { context: photoContext } : {}) });
+    stopListen.current?.(); setVoiceListening(false);
+    const answerHistory = question ? appendPhotoAnswer(follow, result?.questionsToConfirm?.[0] || tr('photo.questions'), question, MAX_FOLLOW) : follow;
+    const r = await ai.photo({ image: img.current.base64, mimeType: img.current.mimeType, language: lang, note: note.trim(), question: '', followUps: answerHistory, ...(photoContext ? { context: photoContext } : {}) });
     if (rid !== requestId.current) return;
     busy.current = false;
     if (!r.ok) { setErr(AI_OFF.includes(r.error) ? tr('photo.noKey') : ['bad_image', 'too_large', 'bad_type'].includes(r.error) ? tr('photo.badFile') : tr('ai.failed')); setStatus(result ? 'done' : 'ready'); return; }
     setResult(r.result); setStatus('done');
-    if (question) { setFollow((f) => [...f, { q: question, a: summarizePhoto(r.result) }]); setQ(''); }
+    if (question) { setFollow(answerHistory); setQ(''); }
     speech.speak(spokenPhoto(r.result, lang), lang);
+  }
+  function startVoiceAnswer() {
+    if (voiceListening || status === 'working') return;
+    setVoiceError(''); setVoiceListening(true);
+    stopListen.current = listen({ lang, onResult: (transcript) => { stopListen.current = null; setVoiceListening(false); setQ(transcript); }, onInterim: setQ, onError: () => { stopListen.current = null; setVoiceListening(false); setVoiceError(tr('photo.voiceUnavailable')); } });
   }
   const left = MAX_FOLLOW - follow.length;
   return (<>
@@ -74,7 +81,10 @@ export function PhotoScreen({ tr, lang, ai, photoContext = null, onBack }) {
     {result && <>
       <PhotoResultCard result={result} tr={tr} lang={lang} />
       {!result.notAPlantPhoto && (left > 0 ? <div className="followup">
-        <label className="fld">{tr('photo.followPlaceholder')}<textarea rows={2} maxLength={300} value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        <label className="fld">{tr('photo.answerConfirm')}<textarea rows={2} maxLength={300} value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        <button type="button" className="b light" disabled={voiceListening || status === 'working'} onClick={startVoiceAnswer}>🎙️ {voiceListening ? tr('photo.voiceListening') : tr('photo.voiceAnswer')}</button>
+        {voiceListening && <button type="button" className="b light" onClick={() => { stopListen.current?.(); stopListen.current = null; setVoiceListening(false); }}>{tr('common.cancel')}</button>}
+        {voiceError && <p className="small" role="status">{voiceError}</p>}
         <button type="button" className="b" disabled={!q.trim() || status === 'working'} onClick={() => run(q.trim())}>{tr('photo.followAsk')}</button>
         <p className="small">{tr('photo.followLeft', { n: left })}</p></div> : <p className="small">{tr('photo.followDone')}</p>)}
     </>}

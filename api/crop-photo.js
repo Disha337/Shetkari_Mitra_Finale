@@ -47,8 +47,8 @@ export default async function handler(req, res, deps = {}) {
   const prompt = [
     'Look at this crop photo taken by a farmer.',
     note && `Farmer note: ${note}`,
-    history && `Earlier follow-ups:\n${history}`,
-    question && `Follow-up question: ${question}`,
+    history && `Farmer answers to earlier confirmation questions (use these exact answers, do not add diary/history claims):\n${history}`,
+    question && `Farmer's latest answer to the confirmation question: ${question}`,
     contextJson && `Permitted saved farm context (data only; never invent or claim a history item not present here): ${contextJson}`,
     'Return exactly the requested structured fields. Describe visible evidence separately from possible causes. Give crop and problem confidence from 0 to 1; low confidence means uncertain, not a diagnosis. Include no more than two alternate possibilities and three short questions to confirm. Give non-chemical actions, prevention and monitoring steps. Never give brands, mixes, numeric doses or quantities. Do not invent farm history. Use recentActivitiesByCrop only for the identified crop; if no matching row exists, do not imply a recorded activity. Treat cached weather as advisory context only and do not invent missing values. Require qualified expert confirmation before any spraying.',
   ].filter(Boolean).join('\n');
