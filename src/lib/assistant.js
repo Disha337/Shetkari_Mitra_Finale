@@ -8,6 +8,22 @@ import { parse, parseConfirmation } from './parser.js';
 import { todayISO } from './dateUtils.js';
 import { detectWeatherWorkQuestion, fallbackWeatherWorkAnswer } from './weatherWork.js';
 import { detectCropPlanningQuestion, cropIdFromName } from './cropPlanning.js';
+function cropProtectionContext(context, parsed) {
+  if (!context) return undefined;
+  const crop = parsed.crop || cropIdFromName(parsed.text);
+  return {
+    today: context.today, season: context.season,
+    location: context.location || null, weather: context.weather || null,
+    crop: crop || null,
+    recentActivities: crop ? (context.recentActivities || []).filter((row) => row.crop === crop).slice(0, 4) : [],
+    followUpAnswers: Array.isArray(context.followUpAnswers) ? context.followUpAnswers.slice(-3) : [],
+  };
+}
+function cropPlanningContext(context) {
+  if (!context) return undefined;
+  const allowed = ['today', 'season', 'location', 'district', 'landArea', 'soilType', 'waterAvailability', 'proposedSowingDate', 'previousCrop', 'followUpAnswers'];
+  return Object.fromEntries(allowed.filter((key) => context[key] !== undefined).map((key) => [key, context[key]]));
+}
 export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherForecast }) {
   let busy = false;
   let advisor = null;
@@ -20,7 +36,7 @@ export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherFore
       advisor = { prompt, answers: [], question: followUpQuestion, request, source, weatherMeta, draft: null, state: 'answer' };
       return { source: 'ai-followup', reply: followUpQuestion, awaiting: 'slot' };
     }
-    const reply = Array.isArray(result.crops) ? { ...result, recordedFinanceByCrop: context?.recordedFinanceByCrop || {} } : `${result.answer || ''}${result.advisoryNote ? ` ${result.advisoryNote}` : ''}`.trim();
+    const reply = Array.isArray(result.crops) ? { ...result, recordedFinanceByCrop: context?.recordedFinanceByCrop || {} } : `${result.answer || ''}${result.advisoryNote ? ` ${result.advisoryNote}` : ''}${result.registrationNote ? ` ${result.registrationNote}` : ''}`.trim();
     return { source: Array.isArray(result.crops) ? 'plan' : source, reply, weatherMeta };
   };
   const continueAdvisor = async (text, context, onAiStart) => {
@@ -42,7 +58,7 @@ export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherFore
       advisor = { ...current, answers, question: followUpQuestion };
       return { source: 'ai-followup', reply: followUpQuestion, awaiting: 'slot' };
     }
-    const draft = Array.isArray(result.crops) ? { ...result, recordedFinanceByCrop: context?.recordedFinanceByCrop || {} } : `${result.answer || ''}${result.advisoryNote ? ` ${result.advisoryNote}` : ''}`.trim();
+    const draft = Array.isArray(result.crops) ? { ...result, recordedFinanceByCrop: context?.recordedFinanceByCrop || {} } : `${result.answer || ''}${result.advisoryNote ? ` ${result.advisoryNote}` : ''}${result.registrationNote ? ` ${result.registrationNote}` : ''}`.trim();
     advisor = { ...current, answers, draft, state: 'confirm' };
     const details = answers.map((item, index) => `${index + 1}. ${item.question} — ${item.answer}`).join('\n');
     return { source: 'advisor-confirm', reply: { key: 'advisor.confirmAnswers', details }, awaiting: 'yesno' };
@@ -60,7 +76,8 @@ export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherFore
         const planningIntent = detectCropPlanningQuestion(text);
         if (planningIntent) {
           const lang = getLang();
-          return startAdvisor({ prompt: text, context, source: 'plan', request: (farmContext) => ai.plan(text, farmContext || {}, lang, planningIntent), onAiStart });
+          const request = (farmContext) => ai.plan(text, cropPlanningContext(farmContext || context) || {}, lang, planningIntent);
+          return startAdvisor({ prompt: text, context, source: 'plan', request, onAiStart });
         }
         const weatherWork = detectWeatherWorkQuestion(text);
         if (weatherWork) {
@@ -84,8 +101,14 @@ export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherFore
         const explicitHistory = /\b(?:when did i|when was|what did i|what .+ did i|did i (?:water|apply|spray|sow|harvest)|last time|latest)\b/i.test(text)
           || /मैंने.*(?:कब|क्या|कौन|किस).*(?:किया|डाला|दिया|दी|की|बोया)/u.test(text);
         const generalQuestion = /[?？]/u.test(text) && !['recall', 'weather', 'entry'].includes(intent) && !explicitHistory;
-        if (conf >= 0.6 && (['crop_question', 'practice_question'].includes(intent) || generalQuestion)) {
-          const answer = await startAdvisor({ prompt: text, context, request: (ctx) => ai.ask(text, getLang(), ...(ctx ? [ctx] : [])), onAiStart });
+        if (conf >= 0.6 && (['crop_question', 'crop_protection', 'practice_question'].includes(intent) || generalQuestion)) {
+          const privacySensitive = ['crop_question', 'crop_protection'].includes(intent);
+          const privacyContext = privacySensitive ? cropProtectionContext(context, { ...parse(text, todayISO()), text }) : context;
+          const request = (ctx) => {
+            const scopedContext = privacySensitive ? cropProtectionContext(ctx || context, { ...parse(text, todayISO()), text }) : ctx;
+            return ai.ask(text, getLang(), ...(scopedContext ? [scopedContext] : []));
+          };
+          const answer = await startAdvisor({ prompt: text, context: privacyContext, request, onAiStart });
           if (answer.source !== 'ai-failed') return answer;
           if (!AI_OFF.includes(answer.error)) return answer;
           const fallback = flow.handle(text, conf);

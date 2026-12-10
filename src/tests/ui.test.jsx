@@ -4,7 +4,7 @@ import { renderToString as rts } from 'react-dom/server';
 import App from '../App.jsx';
 import { PhotoScreen, PhotoResultCard } from '../components/PhotoScreen.jsx';
 import { SettingsScreen } from '../components/SettingsScreen.jsx';
-import { DiaryScreen, FinanceBarGraph, selectTopCropRows, selectTransactionRows } from '../components/DiaryScreen.jsx';
+import { DiaryScreen, selectTransactionRows } from '../components/DiaryScreen.jsx';
 import { CropPlanCard } from '../components/CropPlanCard.jsx';
 import { WeatherPanel } from '../components/WeatherPanel.jsx';
 import { ConfirmCard } from '../components/ConfirmCard.jsx';
@@ -64,16 +64,12 @@ describe('other screens render', () => {
     const a = renderToString(<DiaryScreen {...p} tab="entries" />); expect(a).toContain(tr('diary.tabLedger')); expect(a).not.toContain(tr('ledger.khata'));
     const b = renderToString(<DiaryScreen {...p} tab="ledger" />); expect(b).toContain(tr('ledger.khata')); expect(b).toContain('₹500');
   });
-  it('finance screen shows one summary, both labelled graphs and a collapsed manual form', () => {
+  it('finance screen shows numerical summaries, crop-wise text and a collapsed manual form without graphs', () => {
     const store = createStore({ getItem: () => null, setItem() {}, removeItem() {} }); const ledger = createLedger({ getItem: () => null, setItem() {}, removeItem() {} });
     const p = { entries: [], store, ledger, ledgerRecs: [{ id: '1', type: 'expense', amount: 2000, crop: 'sugarcane', category: 'fertilizer', date: '2026-12-09', confirmed: true }, { id: '2', type: 'income', amount: 3000, crop: 'sugarcane', category: 'crop_sale', date: '2026-12-09', confirmed: true }], refresh: noop, refreshLedger: noop, tr, lang: 'mr', setTab: noop };
-    const h = renderToString(<DiaryScreen {...p} tab="ledger" />); expect(h).not.toContain(tr('ledger.periodSummaries')); expect(h).toContain(tr('ledger.incomeByCrop')); expect(h).toContain(tr('ledger.expenseByCrop')); expect((h.match(/<svg/g) || [])).toHaveLength(2);
-    expect(h).toContain('id="expense-graph"'); expect(h).toContain('id="income-graph"'); expect(h).toContain(tr('ledger.addRecord')); expect(h).toContain('<details'); expect(h).toContain(tr('ledger.manualEntry'));
+    const h = renderToString(<DiaryScreen {...p} tab="ledger" />); expect(h).not.toContain(tr('ledger.periodSummaries')); expect(h).toContain(tr('ledger.cropBreakdown')); expect(h).not.toContain('<svg');
+    expect(h).toContain('₹2,000'); expect(h).toContain('₹3,000'); expect(h).toContain(tr('ledger.addRecord')); expect(h).toContain('<details'); expect(h).toContain(tr('ledger.manualEntry'));
     expect(h).toContain(tr('ledger.farmSummary'));
-  });
-  it('renders a labelled standalone financial graph with a text alternative', () => {
-    const h = renderToString(<FinanceBarGraph title="Expenses" rows={[{ crop: 'sugarcane', label: 'Sugarcane', value: 2000 }]} color="#b71c1c" />);
-    expect(h).toContain('<svg'); expect(h).toContain('Expenses: Sugarcane ₹2,000'); expect(h).toContain('Sugarcane'); expect(h).toContain('₹2,000');
   });
   it('renders no more than four plan cards, labelled estimates, and only matching farmer records', () => {
     const crop = { cropId: 'maize', name: 'Maize', whySuitable: 'May suit local conditions.', waterNeed: 'low', durationDaysMin: 90, durationDaysMax: 120, sowingWindow: 'Local season', inputLevel: 'low', costHeads: ['seed'], costRangePerAcreMin: 8000, costRangePerAcreMax: 10000, pestsToWatch: ['fall armyworm'], checkFieldAdvice: 'Scout the field.', risks: 'Rain may vary.' };
@@ -81,18 +77,9 @@ describe('other screens render', () => {
     const h = renderToString(<CropPlanCard plan={plan} summary="Options to discuss." tr={tr} lang="en" />);
     expect((h.match(/class="crop-plan-card"/g) || [])).toHaveLength(4); expect(h).toContain(tr('plan.costLabel')); expect(h).toContain('₹8,000–₹10,000'); expect(h).toContain('₹2,500'); expect(h).toContain(tr('plan.ownRecords')); expect(h).toContain(tr('plan.recordedExpense')); expect(h).toContain(tr('plan.recordedIncome'));
     const noCost = renderToString(<CropPlanCard plan={{ ...plan, crops: [{ ...crop, costRangePerAcreMin: null, costRangePerAcreMax: null }] }} summary="Options." tr={tr} lang="en" />);
-    expect(noCost).not.toContain(tr('plan.costLabel'));
+    expect(noCost).toContain(tr('plan.costLabel')); expect(noCost).toContain(tr('plan.costUnavailable')); expect(noCost).toContain(tr('plan.yieldIncomeUnavailable'));
   });
-  it('shows the top five chart crops, keeps all crops in the text alternative, and offers expand/collapse only above five', () => {
-    const rows = Array.from({ length: 7 }, (_, index) => ({ crop: `crop-${index}`, label: `Crop ${index}`, value: 700 - index * 100 }));
-    const h = renderToString(<FinanceBarGraph title="Expenses" rows={rows} color="#b71c1c" tr={(key) => t('en', key)} />);
-    expect((h.match(/<g/g) || [])).toHaveLength(5); expect((h.match(/<li/g) || [])).toHaveLength(7); expect(h).toContain('Show all crops');
-    expect(selectTopCropRows(rows).map((row) => row.crop)).toEqual(['crop-0', 'crop-1', 'crop-2', 'crop-3', 'crop-4']);
-    expect(selectTopCropRows(rows, true)).toHaveLength(7);
-    const five = renderToString(<FinanceBarGraph title="Expenses" rows={rows.slice(0, 5)} color="#b71c1c" tr={(key) => t('en', key)} />);
-    expect(five).not.toContain('Show all crops'); expect(five).not.toContain('Show top 5');
-  });
-  it('combines transaction type, period and crop filters, while truncating charts leaves totals based on all selected crops', () => {
+  it('combines transaction type, period and crop filters while totals stay data-based', () => {
     const today = '2026-12-10';
     const rows = [
       { id: '1', type: 'expense', amount: 7000, crop: 'cotton', date: today, createdAt: 1, confirmed: true },
@@ -110,7 +97,7 @@ describe('other screens render', () => {
     const store = createStore({ getItem: () => null, setItem() {}, removeItem() {} }); const ledger = createLedger({ getItem: () => null, setItem() {}, removeItem() {} });
     const p = { entries: [], store, ledger, ledgerRecs: rows.slice(0, 7), refresh: noop, refreshLedger: noop, tr, lang: 'mr', setTab: noop };
     const h = renderToString(<DiaryScreen {...p} tab="ledger" />);
-    expect(h).toContain('₹22,000'); expect(h).toContain(tr('crop.soybean')); expect(h).toContain('₹1,000'); expect((h.match(/<g/g) || [])).toHaveLength(6);
+    expect(h).toContain('₹22,000'); expect(h).toContain(tr('crop.soybean')); expect(h).toContain('₹1,000'); expect(h).not.toContain('<svg');
   });
   it('weather panel: fresh, stale, unavailable, loading', () => {
     const w = { temp: 30, wind: 8, rain: 40, code: 61, days: [{ code: 1, max: 33, min: 22, rain: 20 }, { code: 61, max: 30, min: 21, rain: 70 }] };

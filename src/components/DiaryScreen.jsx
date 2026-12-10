@@ -78,31 +78,6 @@ function DiaryCapture({ store, refresh, tr, lang }) {
   </section>;
 }
 
-export function FinanceBarGraph({ title, rows, color, id, emptyText, tr = (key) => key }) {
-  const [showAll, setShowAll] = useState(false);
-  const allRows = selectTopCropRows(rows, true);
-  const visible = showAll ? allRows : allRows.slice(0, 5);
-  const max = Math.max(1, ...visible.map((r) => Number(r.value)));
-  const rowHeight = 44; const width = 360; const height = visible.length * rowHeight + 20;
-  return <section id={id} className="card finance-graph" aria-label={title}>
-    <h3>{title}</h3>
-    {!visible.length ? <p className="small">{emptyText}</p> : <>
-      <svg role="img" aria-label={`${title}: ${allRows.map((r) => `${r.label} ${inr(r.value)}`).join(', ')}`} viewBox={`0 0 ${width} ${height}`} width="100%" height={height}>
-        {visible.map((r, i) => { const y = i * rowHeight + 8; const barWidth = Math.max(3, (Number(r.value) / max) * 340); return <g key={r.crop}>
-          <rect x="4" y={y + 5} width="340" height="22" rx="10" fill="#e8efe5"/><rect x="4" y={y + 5} width={barWidth} height="22" rx="10" fill={color}/>
-        </g>; })}
-      </svg>
-      <ul className="number-list">{allRows.map((r) => <li key={`alt-${r.crop}`}><span>{r.label}</span><b>{inr(r.value)}</b></li>)}</ul>
-      {allRows.length > 5 && <button type="button" className="b light" onClick={() => setShowAll((value) => !value)}>{tr(showAll ? 'ledger.showTopCrops' : 'ledger.showAllCrops')}</button>}
-    </>}
-  </section>;
-}
-
-export function selectTopCropRows(rows = [], showAll = false) {
-  const ordered = rows.filter((row) => Number(row.value) > 0).sort((a, b) => Number(b.value) - Number(a.value));
-  return showAll ? ordered : ordered.slice(0, 5);
-}
-
 export function selectTransactionRows(records = [], { period = 'month', crop = '', type = 'all', today = todayISO() } = {}) {
   return filterLedger(records, { period, crop, today })
     .filter((row) => type === 'all' || row.type === type)
@@ -181,8 +156,9 @@ function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode }
       {err && <p className="small err" role="alert">{err}</p>}{!aiBusy && retryable && err === tr('ledger.aiFailed') && <button type="button" className="b light" onClick={parseVoiceText}>{tr('ledger.aiRetry')}</button>}
     </section>}
     <section className="card"><div className="finance-tiles"><article><span>{tr('ledger.totalIncome')}</span><b className="inc">{inr(tot.income)}</b></article><article><span>{tr('ledger.totalExpense')}</span><b className="exp">{inr(tot.expense)}</b></article><article><span>{tr('ledger.recordedDifference')}</span><b>{inr(tot.balance)}</b></article></div><p className="small">{tr('ledger.recordCount', { n: tot.count })}</p><p className="small">{tr('ledger.incomplete')}</p><button type="button" className="b light" onClick={speakSummary}>🔊 {tr('ledger.listen')}</button></section>
-    <FinanceBarGraph id="expense-graph" title={tr('ledger.expenseByCrop')} rows={expenseRows} color="#b71c1c" emptyText={tr('ledger.chartEmpty')} tr={tr} />
-    <FinanceBarGraph id="income-graph" title={tr('ledger.incomeByCrop')} rows={incomeRows} color="#1B5E20" emptyText={tr('ledger.chartEmpty')} tr={tr} />
+    <section className="card"><h3>{tr('ledger.cropBreakdown')}</h3>{expenseRows.length || incomeRows.length ? <ul className="number-list">
+      {LEDGER_CROPS.filter((c) => expenseRows.some((r) => r.crop === c) || incomeRows.some((r) => r.crop === c)).map((c) => <li key={c}><span>{labels[c]}</span><b>{tr('ledger.totalExpense')}: {inr(expenseRows.find((r) => r.crop === c)?.value || 0)} · {tr('ledger.totalIncome')}: {inr(incomeRows.find((r) => r.crop === c)?.value || 0)}</b></li>)}
+    </ul> : <p className="small">{tr('ledger.chartEmpty')}</p>}</section>
     <section className="card"><div className="advice"><b>{tr('ledger.observations')}</b>{!observations.hasRecords ? <p>{tr('ledger.noObservationData')}</p> : <>
       {observations.highestExpenseCrop && <p>{tr('ledger.noteHighestCrop', { crop: observations.highestExpenseCrop.label, amount: inr(observations.highestExpenseCrop.amount) })}</p>}
       {observations.largestCategory && <p>{tr('ledger.noteCategoryShare', { category: observations.largestCategory.label, amount: inr(observations.largestCategory.amount), share: observations.largestCategory.share })}</p>}

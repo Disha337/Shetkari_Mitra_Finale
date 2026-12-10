@@ -6,6 +6,12 @@ describe('crop planning intent', () => {
     ['Which crop should I grow now with less water?', 'low', null],
     ['आता कोणते पीक करावे? फायदा राहील आणि पाणी कमी आहे', 'low', 'profit_interested'],
     ['अभी कौन सी फसल लगाएँ? कम खर्च में जल्दी तैयार हो', null, 'low_cost'],
+    ['कांद्याचे पीक आता करू का? केलं तर खर्च आणि उत्पन्न किती येईल?', null, 'profit_interested'],
+    ['kandyache peek atta karu ka?', null, null],
+    ['आता कांदा लावू का?', null, null],
+    ['या हंगामात कोणते पीक घेणे योग्य राहील?', null, null],
+    ['कापूस काढल्यानंतर कोणते पीक घेऊ?', null, null],
+    ['kanda lavu ka ani kharch kiti yeil?', null, null],
   ])('detects crop planning and stated constraints in %s', (question, water, goal) => {
     const result = detectCropPlanningQuestion(question); expect(result).not.toBeNull();
     if (question.startsWith('अभी')) expect(result.goal).toBe('low_cost'); else expect(result.waterSituation).toBe(water);

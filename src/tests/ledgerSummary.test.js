@@ -8,14 +8,14 @@ const rows = [
   { type: 'income', crop: 'maize', category: 'crop_sale', amount: 900, date: '2025-12-01' },
   { type: 'expense', crop: 'cotton', category: 'pesticide', amount: 800, date: '2026-12-09', confirmed: false },
 ];
-describe('ledger summary filters and chart data', () => {
+describe('ledger summary filters and crop totals', () => {
   it('uses the last seven calendar dates for weekly view', () => { expect(periodBounds('week', '2026-12-09')).toEqual({ start: '2026-12-03', end: '2026-12-09' }); expect(filterLedger(rows, { period: 'week', today: '2026-12-09' })).toHaveLength(1); });
   it('filters current month, current year and crop', () => {
     expect(filterLedger(rows, { period: 'month', today: '2026-12-09' })).toHaveLength(2);
     expect(filterLedger(rows, { period: 'year', today: '2026-12-09' })).toHaveLength(3);
     expect(filterLedger(rows, { period: 'year', crop: 'cotton', today: '2026-12-09' })).toHaveLength(2);
   });
-  it('creates per-crop chart rows and finds largest confirmed expense category', () => {
+  it('creates per-crop text summary rows and finds largest confirmed expense category', () => {
     const current = filterLedger(rows, { period: 'year', today: '2026-12-09' });
     expect(ledgerByCrop(current, 'expense', { cotton: 'कापूस' })).toContainEqual({ crop: 'cotton', label: 'कापूस', value: 150 });
     expect(largestExpenseCategory(current)).toEqual(['fertilizer', 100]);

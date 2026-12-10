@@ -9,7 +9,7 @@ import { cleanText, looksLikeDose } from '../lib/aiSafety.js';
 import { fitSize } from '../lib/image.js';
 import { appendPhotoAnswer, spokenPhoto, summarizePhoto } from '../lib/photoText.js';
 
-const GOOD_PLAN_CROP = { name: 'Maize', whySuitable: 'A locally common option for this season when soil moisture is adequate.', waterNeed: 'medium', durationDaysMin: 90, durationDaysMax: 120, sowingWindow: 'Local sowing window; verify with the district advisory.', inputLevel: 'medium', costHeads: ['seed', 'labour'], costRangePerAcreMin: 8000, costRangePerAcreMax: 12000, pestsToWatch: ['fall armyworm'], checkFieldAdvice: 'Check soil moisture and scout leaves before planting.', risks: 'Rainfall and local market conditions may vary.' };
+const GOOD_PLAN_CROP = { name: 'Maize', whySuitable: 'A locally common option for this season when soil moisture is adequate.', waterNeed: 'medium', durationDaysMin: 90, durationDaysMax: 120, sowingWindow: 'Local sowing window; verify with the district advisory.', inputLevel: 'medium', costHeads: ['seed', 'labour'], costRangePerAcreMin: null, costRangePerAcreMax: null, pestsToWatch: ['fall armyworm'], checkFieldAdvice: 'Check soil moisture and scout leaves before planting.', risks: 'Rainfall and local market conditions may vary.' };
 const GOOD_PLAN = { crops: [GOOD_PLAN_CROP], caveats: 'Durations and costs are approximate and depend on local conditions.', followUpQuestions: [] };
 
 const KEY = 'TEST-KEY-do-not-leak-123456';
@@ -134,7 +134,7 @@ describe('/api/plan (mocked Gemini only)', () => {
     const context = { today: '2026-07-15', season: 'kharif (approximate Maharashtra season)', location: 'Pune' };
     const f = vi.fn(async () => gem(GOOD_PLAN));
     const r = await run(plan, { text: 'Which crop should I grow with less water for profit?', language: 'en', context, waterSituation: 'low', goal: 'profit_interested' }, f);
-    expect(r.code).toBe(200); expect(r.body.crops[0]).toMatchObject({ name: 'Maize', costRangePerAcreMin: 8000, costRangePerAcreMax: 12000 });
+    expect(r.code).toBe(200); expect(r.body.crops[0]).toMatchObject({ name: 'Maize', costRangePerAcreMin: null, costRangePerAcreMax: null });
     const req = JSON.parse(f.mock.calls[0][1].body); expect(req.input).toContain(JSON.stringify(context)); expect(req.input).toContain('profit_interested');
     expect(req.system_instruction).toContain('Never give profit, yield, market price'); expect(req.response_format.schema.properties.crops.items.properties.waterNeed.enum).toEqual(['low', 'medium', 'high']);
   });
@@ -151,11 +151,13 @@ describe('/api/plan (mocked Gemini only)', () => {
     const value = { ...GOOD_PLAN, crops: [{ ...GOOD_PLAN_CROP, ...patch }] };
     const r = await run(plan, { text: 'Which crop?', language: 'en' }, async () => gem(value)); expect(r.code).toBe(502); expect(r.body.error).toBe('unsafe_response');
   });
-  it('rejects unknown crops and malformed cost ranges; allows unknown cost only as two nulls', async () => {
+  it('rejects unknown crops and all unverified cost estimates; allows unknown cost as two nulls', async () => {
     expect((await run(plan, { text: 'Which crop?' }, async () => gem({ ...GOOD_PLAN, crops: [{ ...GOOD_PLAN_CROP, name: 'Imaginary crop' }] }))).code).toBe(502);
-    expect((await run(plan, { text: 'Which crop?' }, async () => gem({ ...GOOD_PLAN, crops: [{ ...GOOD_PLAN_CROP, costRangePerAcreMax: null }] }))).code).toBe(502);
+    expect((await run(plan, { text: 'Which crop?' }, async () => gem({ ...GOOD_PLAN, crops: [{ ...GOOD_PLAN_CROP, costRangePerAcreMin: 8000, costRangePerAcreMax: null }] }))).code).toBe(502);
     const noEstimate = { ...GOOD_PLAN, crops: [{ ...GOOD_PLAN_CROP, costRangePerAcreMin: null, costRangePerAcreMax: null }] };
     expect((await run(plan, { text: 'Which crop?' }, async () => gem(noEstimate))).code).toBe(200);
+    const fabricatedCost = { ...GOOD_PLAN, crops: [{ ...GOOD_PLAN_CROP, costRangePerAcreMin: 8000, costRangePerAcreMax: 12000 }] };
+    expect((await run(plan, { text: 'Which crop?' }, async () => gem(fabricatedCost))).code).toBe(502);
     expect(validatePlan({ ...GOOD_PLAN, caveats: 'Profit depends on market price and cannot be predicted.' }, 'en')).not.toBeNull();
   });
   it('enforces the 30-second cap, size limit, empty input and safe provider failure', async () => {

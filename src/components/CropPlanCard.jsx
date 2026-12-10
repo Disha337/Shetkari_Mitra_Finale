@@ -18,7 +18,8 @@ export function CropPlanCard({ plan, tr, lang, summary }) {
         <p><b>{tr('plan.sowingWindow')}:</b> {crop.sowingWindow}</p>
         <p><b>{tr('plan.inputLevel')}:</b> {tr(`plan.input.${crop.inputLevel}`)}</p>
         {!!crop.costHeads?.length && <p><b>{tr('plan.costHeads')}:</b> {crop.costHeads.join(', ')}</p>}
-        {crop.costRangePerAcreMin !== null && crop.costRangePerAcreMax !== null && <p className="small"><b>{tr('plan.costLabel')}</b> {rupees(crop.costRangePerAcreMin)}–{rupees(crop.costRangePerAcreMax)} / {tr('plan.perAcre')}</p>}
+        <p className="small"><b>{tr('plan.costLabel')}</b> {crop.costRangePerAcreMin !== null && crop.costRangePerAcreMax !== null ? `${rupees(crop.costRangePerAcreMin)}–${rupees(crop.costRangePerAcreMax)} / ${tr('plan.perAcre')}` : tr('plan.costUnavailable')}</p>
+        <p className="small">{tr('plan.yieldIncomeUnavailable')}</p>
         {!!crop.pestsToWatch?.length && <p><b>{tr('plan.pests')}:</b> {crop.pestsToWatch.join(', ')}</p>}
         <p><b>{tr('plan.fieldCheck')}:</b> {crop.checkFieldAdvice}</p>
         <p><b>{tr('plan.risks')}:</b> {crop.risks}</p>

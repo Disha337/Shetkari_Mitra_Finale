@@ -47,11 +47,38 @@ describe('dates and ordinals', () => {
 
 describe('intents', () => {
   it.each([
+    'कांद्याचे पीक आता करू का? केलं तर खर्च आणि उत्पन्न किती येईल?',
+    'kandyache peek atta karu ka?', 'आता कांदा लावू का?',
+    'या हंगामात कोणते पीक घेणे योग्य राहील?',
+    'कापूस काढल्यानंतर कोणते पीक घेऊ?', 'कमी पाण्यात कोणते पीक घेता येईल?', 'kanda lavu ka ani kharch kiti yeil?',
+  ])('routes future crop planning before financial recall: %s', (question) => expect(p(question).intent).toBe('crop_planning'));
+  it('keeps crop cultivation instructions as a general practice question', () => expect(p('कांद्याची लागवड करण्यासाठी कोणती तयारी करावी?').intent).toBe('practice_question'));
+  it.each([
     'मी कापसाला शेवटची फवारणी कधी केली?', 'मी काल काय काम केले?',
     'माझ्या मक्याला खत कधी दिले?', 'माझ्या वहीत काय नोंद आहे?', 'कापसाला शेवटची फवारणी',
   ])('recall: %s', (s) => expect(p(s).intent).toBe('recall'));
   it('weather', () => { expect(p('हवामान सांगा').intent).toBe('weather'); expect(p('आज फवारणी करू का हवामान कसं आहे').intent).toBe('weather'); });
   it('crop question', () => { const r = p('मक्याची पाने पिवळी झाली'); expect(r.intent).toBe('crop_question'); expect(r.crop).toBe('maize'); });
+  it.each([
+    ['कांद्यावर अळी पडली आहे काय करू', 'crop_question'],
+    ['कांद्याच्या पानांवर डाग पडले आहेत', 'crop_question'],
+    ['कापसावर कोणती कीड आली आहे', 'crop_question'],
+    ['कोणते कीटकनाशक वापरावे', 'crop_protection'],
+    ['फवारणी करण्यापूर्वी काय काळजी घ्यावी', 'crop_protection'],
+    ['हे औषध कांद्यावर वापरता येईल का', 'crop_protection'],
+    ['What should I do about pests on my onion crop', 'crop_protection'],
+    ['Is this fungicide registered for cotton', 'crop_protection'],
+    ['फसल पर कीट का क्या करें', 'crop_protection'],
+    ['क्या यह कीटनाशक प्याज पर पंजीकृत है', 'crop_protection'],
+    ['kandyavar ali padli kay karu', 'crop_protection'],
+    ['kandyavar favarni aadhi kay kalji ghya', 'crop_protection'],
+    ['kandyavar konta keetnashak vaparava', 'crop_protection'],
+  ])('crop-protection questions use the expected assistant intent: %s', (question, intent) => expect(p(question).intent).toBe(intent));
+  it('crop-protection intent preserves explicit diary recall and completed spraying entries', () => {
+    expect(p('मी कांद्याला शेवटचे औषध कधी फवारले?').intent).toBe('recall');
+    const entry = p('आज कांद्यावर कीटकनाशक फवारले'); expect(entry.intent).toBe('entry'); expect(entry.activity).toBe('spraying');
+    expect(p('आज कीटकनाशकासाठी 2,000 रुपये खर्च झाले').intent).toBe('recall');
+  });
   it('unknown', () => expect(p('नमस्कार').intent).toBe('unknown'));
 });
 

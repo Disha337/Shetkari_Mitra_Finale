@@ -32,8 +32,9 @@ describe('Gemini answers and failures', () => {
   it('routes detected crop planning to the plan method and returns structured cards', async () => {
     const ai = { plan: vi.fn(async () => ({ ok: true, crops: [{ cropId: 'maize', name: 'Maize' }], caveats: '', followUpQuestions: [] })) };
     const { a, handle } = mk(ai, 'en');
-    const r = await a.submit('Which crop should I grow now with less water?', { context: { recordedFinanceByCrop: { maize: { income: 5 } } } });
-    expect(ai.plan).toHaveBeenCalledWith('Which crop should I grow now with less water?', expect.any(Object), 'en', { waterSituation: 'low', goal: null });
+    const context = { today: '2026-12-10', season: 'rabi', location: 'Pune', recordedFinanceByCrop: { maize: { income: 5 } }, recentConversation: [{ text: 'private detail' }] };
+    const r = await a.submit('Which crop should I grow now with less water?', { context });
+    expect(ai.plan).toHaveBeenCalledWith('Which crop should I grow now with less water?', { today: '2026-12-10', season: 'rabi', location: 'Pune' }, 'en', { waterSituation: 'low', goal: null });
     expect(r.source).toBe('plan'); expect(r.reply.recordedFinanceByCrop.maize.income).toBe(5); expect(handle).not.toHaveBeenCalled();
   });
   it('asks one follow-up at a time and shows collected answers for confirmation before the final advice', async () => {
@@ -56,6 +57,14 @@ describe('Gemini answers and failures', () => {
   it('sends a normal farming question to Gemini first, preserving the selected language', async () => {
     const ai = okAI('उत्तर'); const { a, handle } = mk(ai, 'mr'); const r = await a.submit('माझ्या उसाच्या पिकाची वाढ चांगली होण्यासाठी काय काळजी घ्यावी?');
     expect(ai.ask).toHaveBeenCalledWith('माझ्या उसाच्या पिकाची वाढ चांगली होण्यासाठी काय काळजी घ्यावी?', 'mr'); expect(r.source).toBe('ai'); expect(handle).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['कांद्यावर अळी पडली काय करू', 'mr'], ['kandyavar favarni aadhi kay kalji ghya', 'mr'],
+    ['क्या यह कीटनाशक प्याज पर पंजीकृत है', 'hi'], ['What should I do about pests on my onion crop', 'en'],
+  ])('routes crop protection transcript to Gemini without punctuation: %s', async (question, lang) => {
+    const ai = okAI('Inspect the field, use non-chemical IPM checks, read the label, and ask KVK before spraying.');
+    const { a, handle } = mk(ai, lang); const result = await a.submit(question);
+    expect(ai.ask).toHaveBeenCalledWith(question, lang); expect(result.source).toBe('ai'); expect(handle).not.toHaveBeenCalled();
   });
   it.each([
     ['What is the best way to improve cotton growth?', 'en'],
