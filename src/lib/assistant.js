@@ -4,31 +4,65 @@
  * Nothing here ever auto-submits: callers decide when to call submit().
  */
 import { AI_OFF } from './ai.js';
-import { parse } from './parser.js';
+import { parse, parseConfirmation } from './parser.js';
 import { todayISO } from './dateUtils.js';
 import { detectWeatherWorkQuestion, fallbackWeatherWorkAnswer } from './weatherWork.js';
 export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherForecast }) {
   let busy = false;
+  let advisor = null;
+  const startAdvisor = async ({ prompt, context, request, source = 'ai', weatherMeta = null, onAiStart }) => {
+    onAiStart?.();
+    const result = await request(context);
+    if (!result.ok) return { source: 'ai-failed', error: result.error };
+    if (result.followUpQuestion) {
+      advisor = { prompt, answers: [], question: result.followUpQuestion, request, source, weatherMeta, draft: null, state: 'answer' };
+      return { source: 'ai-followup', reply: result.followUpQuestion, awaiting: 'slot' };
+    }
+    return { source, reply: result.answer, weatherMeta };
+  };
+  const continueAdvisor = async (text, context, onAiStart) => {
+    if (/^(?:cancel|stop|रद्द|बंद|रोकें|रोक दो)$/iu.test(text)) { advisor = null; return { source: 'rule', reply: { key: 'advisor.cancelled' } }; }
+    if (advisor.state === 'confirm') {
+      const confirm = parseConfirmation(text);
+      if (confirm === 'no') { advisor = null; return { source: 'rule', reply: { key: 'advisor.cancelled' } }; }
+      if (confirm === 'yes') { const done = { source: advisor.source, reply: advisor.draft, weatherMeta: advisor.weatherMeta }; advisor = null; return done; }
+      return { source: 'advisor-confirm', reply: { key: 'advisor.confirmYesNo' }, awaiting: 'yesno' };
+    }
+    const current = advisor; const answers = [...current.answers, { question: current.question, answer: text.slice(0, 300) }];
+    const nextContext = { ...context, followUpAnswers: answers };
+    onAiStart?.();
+    const result = await current.request(nextContext);
+    if (!result.ok) { advisor = null; return { source: 'ai-failed', error: result.error }; }
+    if (result.followUpQuestion) {
+      if (answers.length >= 3) { advisor = null; return { source: 'ai-failed', error: 'followup_limit' }; }
+      advisor = { ...current, answers, question: result.followUpQuestion };
+      return { source: 'ai-followup', reply: result.followUpQuestion, awaiting: 'slot' };
+    }
+    advisor = { ...current, answers, draft: result.answer, state: 'confirm' };
+    const details = answers.map((item, index) => `${index + 1}. ${item.question} — ${item.answer}`).join('\n');
+    return { source: 'advisor-confirm', reply: { key: 'advisor.confirmAnswers', details }, awaiting: 'yesno' };
+  };
   return {
     get busy() { return busy; },
-    async submit(raw, { conf = 1, onAiStart } = {}) {
+    resetAdvisor() { advisor = null; },
+    async submit(raw, { conf = 1, onAiStart, context } = {}) {
       const text = String(raw ?? '').trim();
       if (!text) return { ignored: 'empty' };
       if (busy) return { ignored: 'busy' };
       busy = true;
       try {
+        if (advisor) return await continueAdvisor(text, context, onAiStart);
         const weatherWork = detectWeatherWorkQuestion(text);
         if (weatherWork) {
-          onAiStart?.();
-          const context = await getWeatherForecast?.(weatherWork);
-          if (!context?.ok && !context?.forecast) return { source: 'weather-unavailable', reason: context?.reason || 'location' };
+          const forecastContext = await getWeatherForecast?.(weatherWork);
+          if (!forecastContext?.ok && !forecastContext?.forecast) return { source: 'weather-unavailable', reason: forecastContext?.reason || 'location' };
           const lang = getLang();
-          const weatherMeta = context.metadata || null;
-          if (context.ok && context.forecast?.two_hour_steps?.length) {
-            const result = await ai.askWeather(text, context.forecast, lang);
-            if (result.ok) return { source: 'weather-ai', reply: [result.answer, result.followUpQuestion].filter(Boolean).join(' '), weatherMeta };
+          const weatherMeta = forecastContext.metadata || null;
+          if (forecastContext.ok && forecastContext.forecast?.two_hour_steps?.length) {
+            const result = await startAdvisor({ prompt: text, context, request: (farmContext) => ai.askWeather(text, forecastContext.forecast, lang, ...(farmContext ? [farmContext] : [])), source: 'weather-ai', weatherMeta, onAiStart });
+            return result.source === 'ai-failed' ? { source: 'weather-fallback', reply: fallbackWeatherWorkAnswer(forecastContext.forecast, lang), weatherMeta } : result;
           }
-          return { source: 'weather-fallback', reply: fallbackWeatherWorkAnswer(context.forecast, lang), weatherMeta };
+          return { source: 'weather-fallback', reply: fallbackWeatherWorkAnswer(forecastContext.forecast, lang), weatherMeta };
         }
         const intent = parse(text, todayISO()).intent;
         // History, activity capture and weather remain deterministic. General crop/practice questions use Gemini first.
@@ -37,19 +71,19 @@ export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherFore
         const generalQuestion = /[?？]/u.test(text) && !['recall', 'weather', 'entry'].includes(intent) && !explicitHistory;
         if (conf >= 0.6 && (['crop_question', 'practice_question'].includes(intent) || generalQuestion)) {
           onAiStart?.();
-          const answer = await ai.ask(text, getLang());
-          if (answer.ok) return { reply: answer.answer, awaiting: null, card: null, source: 'ai' };
-          if (!AI_OFF.includes(answer.error)) return { reply: null, awaiting: null, card: null, source: 'ai-failed', error: answer.error };
+          const answer = await startAdvisor({ prompt: text, context, request: (ctx) => ai.ask(text, getLang(), ...(ctx ? [ctx] : [])), onAiStart });
+          if (answer.source !== 'ai-failed') return answer;
+          if (!AI_OFF.includes(answer.error)) return answer;
           const fallback = flow.handle(text, conf);
           return { ...fallback, source: 'rule-fallback', aiOff: true };
         }
         const r = flow.handle(text, conf);
         if (!r.unknown) return { ...r, source: 'rule' };
         onAiStart?.();
-        const a = await ai.ask(text, getLang());
-        if (a.ok) return { reply: a.answer, awaiting: null, card: null, source: 'ai' };
+        const a = await startAdvisor({ prompt: text, context, request: (ctx) => ai.ask(text, getLang(), ...(ctx ? [ctx] : [])), onAiStart });
+        if (a.source !== 'ai-failed') return a;
         if (AI_OFF.includes(a.error)) return { ...r, source: 'rule-fallback', aiOff: true };
-        return { reply: null, awaiting: null, card: null, source: 'ai-failed', error: a.error };
+        return a;
       } finally { busy = false; }
     },
   };

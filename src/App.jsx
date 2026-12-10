@@ -9,6 +9,7 @@ import { addDays, todayISO } from './lib/dateUtils.js';
 import { listen, getSR, speech } from './lib/speech.js';
 import { getLocation, fetchWeather, lookupPlace, weatherView, loadWeatherCache, saveWeatherCache } from './lib/weather.js';
 import { getWeatherWorkForecast } from './lib/weatherWork.js';
+import { buildAdvisorContext } from './lib/advisorContext.js';
 import { loadReminder, saveReminder, reminderDue, markShown, markOptOut } from './lib/reminder.js';
 import { t, loadLang, saveLang } from './i18n/index.js';
 import { LangSwitch, NavBar, AnswerCard, ReminderCard, SpeechBar } from './components/common.jsx';
@@ -32,7 +33,16 @@ export default function App() {
   const store = demoMode ? demoStore : realStore; const ledger = demoMode ? demoLedger : realLedger;
   const flow = useMemo(() => createFlow({ store, ledger, getLang: () => langRef.current }), [store, ledger]);
   const ai = useMemo(() => createAI(), []);
-  const getWeatherForecast = useCallback((intent) => getWeatherWorkForecast(intent), []);
+  const getWeatherForecast = useCallback(async (intent) => {
+    const cache = loadWeatherCache();
+    const previouslyAllowed = cache?.savedAt && cache?.w?.label && ['gps', 'manual'].includes(cache.w.source);
+    if (previouslyAllowed) return getWeatherWorkForecast(intent);
+    try {
+      const permission = await globalThis.navigator?.permissions?.query?.({ name: 'geolocation' });
+      if (permission?.state === 'granted') return getWeatherWorkForecast(intent);
+    } catch { /* unavailable permission API: do not prompt from Home Q&A */ }
+    return { ok: false, reason: 'location' };
+  }, []);
   const assistant = useMemo(() => createAssistant({ flow, ai, getLang: () => langRef.current, getWeatherForecast }), [flow, ai, getWeatherForecast]);
 
   const [screen, setScreen] = useState('home'); const [diaryTab, setDiaryTab] = useState('entries');
@@ -44,7 +54,7 @@ export default function App() {
   const [phase, setPhase] = useState('idle'); const [text, setText] = useState(''); const [interim, setInterim] = useState('');
   const [answer, setAnswer] = useState(null); const [noteKey, setNoteKey] = useState(''); const [secs, setSecs] = useState(0);
   const [pending, setPending] = useState(null); const [saving, setSaving] = useState(false); const [voiceNote, setVoiceNote] = useState(false);
-  const stopRef = useRef(null); const alive = useRef(true); const awaiting = useRef(null); const voiceMode = useRef(false); const fails = useRef(0); const lastPrompt = useRef(''); const homeRequestId = useRef(0);
+  const stopRef = useRef(null); const alive = useRef(true); const awaiting = useRef(null); const voiceMode = useRef(false); const fails = useRef(0); const lastPrompt = useRef(''); const homeRequestId = useRef(0); const conversationRef = useRef([]);
   const timer = useRef(null); const inputRef = useRef(null); const voiceNoteDismissed = useRef(false);
   const supported = !!getSR();
   const [, tick] = useState(0); useEffect(() => speech.subscribe(() => tick((n) => n + 1)), []);
@@ -60,21 +70,26 @@ export default function App() {
     if (assistant.busy || !String(raw ?? '').trim()) return;
     const requestId = ++homeRequestId.current; lastPrompt.current = String(raw).trim();
     stopRef.current?.(); speech.stop(); setInterim(''); setNoteKey(''); setPhase('processing');
-    const r = await assistant.submit(raw, { conf, onAiStart: () => { setPhase('ai'); setSecs(0); clearInterval(timer.current); timer.current = setInterval(() => setSecs((s) => s + 1), 1000); } });
+    const advisorContext = buildAdvisorContext({ today: todayISO(), weatherCache: loadWeatherCache(), entries: store.list(), ledger: ledger.list(), turns: conversationRef.current });
+    const r = await assistant.submit(raw, { conf, context: advisorContext, onAiStart: () => { setPhase('ai'); setSecs(0); clearInterval(timer.current); timer.current = setInterval(() => setSecs((s) => s + 1), 1000); } });
     clearInterval(timer.current); if (!alive.current || requestId !== homeRequestId.current) return;
     if (r.ignored) { setPhase('idle'); return; }
     setText(''); fails.current = 0;
+    const replyForHistory = typeof r.reply === 'string' ? (r.reply.startsWith('advisor.') ? tr(r.reply) : r.reply) : r.reply?.key ? tr(r.reply.key, { details: r.reply.details }) : '';
+    conversationRef.current = [...conversationRef.current, { role: 'farmer', text: String(raw).slice(0, 500) }, { role: 'assistant', text: replyForHistory.slice(0, 500) }].slice(-4);
     awaiting.current = r.awaiting || null;
     setPending(r.card?.pending ? { ...r.card.pending } : null);
     if (r.saved) { refresh(); setPending(null); }
     let ans;
     if (r.source === 'weather-ai') ans = { kind: 'ai', text: r.reply, weatherMeta: r.weatherMeta };
+    else if (r.source === 'ai-followup') ans = { kind: 'ai', text: r.reply };
+    else if (r.source === 'advisor-confirm') ans = { kind: 'rule', text: typeof r.reply === 'string' ? tr(r.reply) : tr(r.reply.key, { details: r.reply.details }) };
     else if (r.source === 'weather-fallback') ans = { kind: 'rule', text: r.reply, note: tr('weatherWork.aiUnavailable'), weatherMeta: r.weatherMeta };
     else if (r.source === 'weather-unavailable') ans = { kind: 'rule', text: tr(r.reason === 'location' ? 'weatherWork.locationNeeded' : 'weatherWork.forecastUnavailable') };
     else if (r.source === 'ai-failed') ans = { kind: 'error', text: tr('ai.failed') };
     else if (r.source === 'ai') ans = { kind: 'ai', text: r.reply };
     else if (r.source === 'rule-fallback') ans = { kind: 'rule', text: r.reply || (r.unknown === 'noinfo' ? tr('ai.noInfo') : tr('ai.notFarm')), note: r.aiOff ? tr('ai.noKey') : '' };
-    else ans = { kind: 'rule', text: r.code === 'saved' ? tr('diary.saved') : r.code === 'cancelled' ? tr('diary.cancelled') : r.reply, ruleText: !r.code };
+    else ans = { kind: 'rule', text: r.code === 'saved' ? tr('diary.saved') : r.code === 'cancelled' ? tr('diary.cancelled') : typeof r.reply === 'string' && r.reply.startsWith('advisor.') ? tr(r.reply) : r.reply, ruleText: !r.code };
     setAnswer(ans);
     if (r.action === 'weather') { setScreen('weather'); loadWeather(); }
     if (ans.kind === 'error') { setPhase('idle'); return; }
@@ -94,7 +109,7 @@ export default function App() {
   }
   const onMic = () => { if (phase === 'listening') { stopRef.current?.(); setPhase('idle'); return; } voiceMode.current = true; speech.stop(); startListen(); };
   const onSend = (e) => { e?.preventDefault(); voiceMode.current = false; submit(text); };
-  const cancelAI = () => { homeRequestId.current++; ai.cancelAll?.(); clearInterval(timer.current); setPhase('idle'); setAnswer({ kind: 'rule', text: tr('common.cancelled') }); };
+  const cancelAI = () => { homeRequestId.current++; ai.cancelAll?.(); assistant.resetAdvisor?.(); clearInterval(timer.current); setPhase('idle'); setAnswer({ kind: 'rule', text: tr('common.cancelled') }); };
   const retryAI = () => { if (lastPrompt.current) submit(lastPrompt.current); };
   const editPending = (patch) => { const r = flow.edit(patch); if (r) setPending({ ...r.pending }); };
   const savePending = () => { if (saving) return; setSaving(true); const r = flow.confirm(); setSaving(false);

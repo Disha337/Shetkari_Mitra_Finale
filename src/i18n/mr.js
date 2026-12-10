@@ -1,4 +1,5 @@
 export default {
+  'advisor.confirmAnswers': 'मी हे समजलो: {details}. या माहितीवर सल्ला तयार करू का? हो किंवा नाही सांगा.', 'advisor.confirmYesNo': 'कृपया हो किंवा नाही सांगा.', 'advisor.cancelled': 'ठीक आहे. ही माहिती वापरणार नाही. हवे असल्यास पुन्हा प्रश्न विचारा.',
   'ledger.allTypes': 'सर्व', 'ledger.showAllCrops': 'सर्व पिके दाखवा', 'ledger.showTopCrops': 'कमी दाखवा',
   'app.title': 'शेतकरी मित्र', 'app.tagline': 'तुमच्या भाषेत, तुमच्या शेतीसाठी.',
   'nav.home': 'मुख्य', 'nav.diary': 'डायरी', 'nav.weather': 'हवामान', 'nav.settings': 'सेटिंग्ज', 'nav.label': 'मुख्य मेनू',

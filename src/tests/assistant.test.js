@@ -29,6 +29,23 @@ describe('no auto-submit and no double submit', () => {
   it('can submit again after the first finishes', async () => { const { a, handle } = mk(okAI()); await a.submit('हवामान सांगा'); await a.submit('हवामान सांगा'); expect(handle).toHaveBeenCalledTimes(2); });
 });
 describe('Gemini answers and failures', () => {
+  it('asks one follow-up at a time and shows collected answers for confirmation before the final advice', async () => {
+    const ai = { ask: vi.fn().mockResolvedValueOnce({ ok: true, answer: '', followUpQuestion: 'How much of the field is affected?' }).mockResolvedValueOnce({ ok: true, answer: 'Scout the field and consult KVK.' }) };
+    const { a } = mk(ai, 'en'); const context = { today: '2026-12-10', crops: ['maize'] };
+    expect(await a.submit('What should I do about maize caterpillars?', { context })).toMatchObject({ source: 'ai-followup', awaiting: 'slot' });
+    const review = await a.submit('About one corner', { context });
+    expect(review).toMatchObject({ source: 'advisor-confirm', awaiting: 'yesno' }); expect(review.reply.details).toContain('About one corner');
+    expect(ai.ask.mock.calls[1][2].followUpAnswers).toEqual([{ question: 'How much of the field is affected?', answer: 'About one corner' }]);
+    expect((await a.submit('yes')).reply).toBe('Scout the field and consult KVK.');
+  });
+  it('does not allow more than three follow-up questions for one topic', async () => {
+    const ai = { ask: vi.fn().mockResolvedValueOnce({ ok: true, answer: '', followUpQuestion: 'Question one?' }).mockResolvedValueOnce({ ok: true, answer: '', followUpQuestion: 'Question two?' }).mockResolvedValueOnce({ ok: true, answer: '', followUpQuestion: 'Question three?' }).mockResolvedValueOnce({ ok: true, answer: '', followUpQuestion: 'Question four?' }) };
+    const { a } = mk(ai, 'en');
+    expect((await a.submit('How should I manage maize caterpillars?')).awaiting).toBe('slot');
+    expect((await a.submit('answer one')).awaiting).toBe('slot'); expect((await a.submit('answer two')).awaiting).toBe('slot');
+    expect(await a.submit('answer three')).toMatchObject({ source: 'ai-failed', error: 'followup_limit' });
+    expect(ai.ask).toHaveBeenCalledTimes(4);
+  });
   it('sends a normal farming question to Gemini first, preserving the selected language', async () => {
     const ai = okAI('उत्तर'); const { a, handle } = mk(ai, 'mr'); const r = await a.submit('माझ्या उसाच्या पिकाची वाढ चांगली होण्यासाठी काय काळजी घ्यावी?');
     expect(ai.ask).toHaveBeenCalledWith('माझ्या उसाच्या पिकाची वाढ चांगली होण्यासाठी काय काळजी घ्यावी?', 'mr'); expect(r.source).toBe('ai'); expect(handle).not.toHaveBeenCalled();
@@ -60,6 +77,11 @@ describe('AI client', () => {
   it('posts to /api/parse and returns the answer', async () => {
     const f = vi.fn(async () => resp(200, { ok: true, answer: 'छान' })); const r = await createAI({ fetchImpl: f, online: () => true }).ask('प्रश्न', 'mr');
     expect(r).toEqual({ ok: true, answer: 'छान' }); expect(f.mock.calls[0][0]).toBe('/api/parse'); expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ text: 'प्रश्न', language: 'mr' });
+  });
+  it('includes optional in-memory farm context in the existing parse endpoint request', async () => {
+    const context = { today: '2026-12-10', crops: ['onion'] }; const f = vi.fn(async () => resp(200, { ok: true, answer: 'उत्तर' }));
+    await createAI({ fetchImpl: f, online: () => true }).ask('प्रश्न', 'mr', context);
+    expect(f.mock.calls[0][0]).toBe('/api/parse'); expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ text: 'प्रश्न', language: 'mr', context });
   });
   it('client filter also blocks dose-like text', async () => { const f = async () => resp(200, { ok: true, answer: 'मिसळा 5 ml प्रति लिटर' }); const r = await createAI({ fetchImpl: f, online: () => true }).ask('x', 'mr'); expect(r.answer).not.toContain('5 ml'); });
   it('offline, network error, http error and server 404', async () => {

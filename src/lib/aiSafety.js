@@ -11,6 +11,11 @@ const NUM = '(?:[0-9०-९]+(?:[.,][0-9०-९]+)?)';
 const DOSE = new RegExp(`${NUM}\\s*-?\\s*${UNIT}(?![\\p{L}\\p{M}])`, 'iu');
 const CHEM = /[0-9]+(?:\.[0-9]+)?\s*%\s*(?:ec|sc|wp|wg|sl|ew)(?![a-z])/iu;
 export const looksLikeDose = (s) => DOSE.test(String(s || '')) || CHEM.test(String(s || ''));
+const PRODUCT_OR_ACTIVE = /\b(?:roundup|gramoxone|nativo|confidor|bavistin|ridomil|coragen|delegate|regent|monocrotophos|chlorpyrifos|imidacloprid|emamectin|lambda.?cyhalothrin|glyphosate|paraquat|azoxystrobin|propiconazole|carbendazim|thiamethoxam|spinosad|chlorantraniliprole)\b/iu;
+const MIXING = /\b(?:mix|mixture|tank.?mix|combine|blend|मिसळ|मिश्रण|मिलाएँ|मिलाकर)\b/iu;
+const GUARANTEE = /\b(?:guarantee|guaranteed|assured|sure profit| निश्चित नफा|पक्का फायदा|गारंटी|निश्चित लाभ|गारंटीड)\b/iu;
+export function containsUnverifiedProductAdvice(s) { return PRODUCT_OR_ACTIVE.test(String(s || '')) || MIXING.test(String(s || '')); }
+export function containsGuarantee(s) { return GUARANTEE.test(String(s || '')); }
 export function cleanText(s, lang = 'mr') {
   const t = String(s ?? '');
   return looksLikeDose(t) ? (NOTE[lang] || NOTE.mr) : t;

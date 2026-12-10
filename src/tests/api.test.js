@@ -41,6 +41,21 @@ describe('Gemini request shape (mocked network only)', () => {
 });
 describe('/api/parse', () => {
   it('success returns the answer and never the key', async () => { const r = await run(parse, { text: 'टोमॅटो', language: 'hi' }, async () => gem({ answer: 'पानों की जाँच करें।' })); expect(r.code).toBe(200); expect(r.body).toEqual({ ok: true, answer: 'पानों की जाँच करें।' }); expect(JSON.stringify(r.body)).not.toContain(KEY); });
+  it('passes the supplied farm context and returns one validated follow-up question', async () => {
+    const context = { today: '2026-12-10', season: 'rabi', crops: ['onion'], recentActivities: [{ activity: 'irrigation' }] };
+    const f = vi.fn(async () => gem({ answer: '', followUpQuestion: 'How many days since sowing?' }));
+    const r = await run(parse, { text: 'What should I do about onion leaves?', language: 'en', context }, f);
+    expect(r.code).toBe(200); expect(r.body).toEqual({ ok: true, answer: '', followUpQuestion: 'How many days since sowing?' });
+    const req = JSON.parse(f.mock.calls[0][1].body); expect(req.input).toContain(JSON.stringify(context)); expect(req.system_instruction).toContain('at most ONE short follow-up question');
+  });
+  it.each(['Spray 20 ml per litre.', 'Use Roundup.', 'Mix two products.', 'Guaranteed success.'])('rejects unsafe contextual advice: %s', async (answer) => {
+    const r = await run(parse, { text: 'What should I do?', language: 'en', context: { today: '2026-12-10' } }, async () => gem({ answer }));
+    expect(r.code).toBe(502); expect(r.body.error).toBe('unsafe_response');
+  });
+  it('caps the optional farm context before calling Gemini', async () => {
+    const f = vi.fn(); const r = await run(parse, { text: 'q', context: { notes: 'x'.repeat(9001) } }, f);
+    expect(r.code).toBe(413); expect(f).not.toHaveBeenCalled();
+  });
   it('language goes into the instruction', async () => { const f = vi.fn(async () => gem({ answer: 'x' })); await run(parse, { text: 'q', language: 'en' }, f); expect(JSON.parse(f.mock.calls[0][1].body).system_instruction).toContain('English'); });
   it('no API key: 503 no_key and no network call (app still works with rule-based fallback)', async () => { const f = vi.fn(); const r = await run(parse, { text: 'q' }, f, {}); expect(r.code).toBe(503); expect(r.body).toEqual({ ok: false, error: 'no_key' }); expect(f).not.toHaveBeenCalled(); });
   it('maps overload 503, rate limit 429, 404 model and network failures without leaking detail', async () => {

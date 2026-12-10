@@ -1,4 +1,5 @@
 export default {
+  'advisor.confirmAnswers': 'मैंने यह समझा: {details}। क्या मैं इस जानकारी से सलाह तैयार करूँ? हाँ या नहीं कहें।', 'advisor.confirmYesNo': 'कृपया हाँ या नहीं कहें।', 'advisor.cancelled': 'ठीक है। मैं यह जानकारी इस्तेमाल नहीं करूँगा। चाहें तो फिर से सवाल पूछें।',
   'ledger.allTypes': 'सभी', 'ledger.showAllCrops': 'सभी फसलें दिखाएँ', 'ledger.showTopCrops': 'कम दिखाएँ',
   'app.title': 'शेतकरी मित्र', 'app.tagline': 'आपकी भाषा में, आपकी खेती के लिए।',
   'nav.home': 'होम', 'nav.diary': 'डायरी', 'nav.weather': 'मौसम', 'nav.settings': 'सेटिंग्स', 'nav.label': 'मुख्य मेनू',
