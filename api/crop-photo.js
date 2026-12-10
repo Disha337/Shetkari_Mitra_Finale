@@ -5,9 +5,13 @@ export const MAX_IMAGE_B64 = 2_500_000; // ~1.8 MB binary; client resizes far be
 export const MAX_FOLLOWUPS = 3;
 const MIME = ['image/jpeg', 'image/png', 'image/webp'];
 const EXPERT_LINE = { mr: 'फवारणीपूर्वी कृषी अधिकारी/KVK किंवा परवानाधारक विक्रेत्याशी खात्री करा; लेबल वाचा', hi: 'छिड़काव से पहले कृषि अधिकारी/KVK या लाइसेंसधारी विक्रेता से पुष्टि करें; लेबल पढ़ें', en: 'Before spraying, confirm with an agriculture officer/KVK or licensed seller; read the label.' };
-const STR = { type: 'string' }; const ARR = { type: 'array', items: STR };
-const SCHEMA = { type: 'object', properties: { notAPlantPhoto: { type: 'boolean' }, likelyCrop: STR, cropConfidence: { type: 'number' }, problemConfidence: { type: 'number' }, observations: ARR, possibleExplanations: ARR, uncertainty: STR, safeNextSteps: ARR, productTypes: ARR, expertConfirmation: STR, referral: STR },
-  required: ['notAPlantPhoto', 'likelyCrop', 'cropConfidence', 'problemConfidence', 'observations', 'possibleExplanations', 'uncertainty', 'safeNextSteps', 'productTypes', 'expertConfirmation', 'referral'] };
+const STR = { type: 'string' }; const STRS = { type: 'array', items: STR };
+const POSSIBILITY = { type: 'object', additionalProperties: false, properties: { name: STR, reason: STR }, required: ['name', 'reason'] };
+export const PHOTO_SCHEMA = { type: 'object', additionalProperties: false, properties: {
+  notAPlantPhoto: { type: 'boolean' }, likelyCrop: STR, cropConfidence: { type: 'number' }, likelyProblem: STR, problemConfidence: { type: 'number' },
+  otherPossibilities: { type: 'array', maxItems: 2, items: POSSIBILITY }, visibleEvidence: STR, whyItHappened: STRS, doNow: STRS, prevention: STRS, monitor: STRS,
+  questionsToConfirm: { type: 'array', maxItems: 3, items: STR }, expertReferral: STR,
+}, required: ['notAPlantPhoto', 'likelyCrop', 'cropConfidence', 'likelyProblem', 'problemConfidence', 'otherPossibilities', 'visibleEvidence', 'whyItHappened', 'doNow', 'prevention', 'monitor', 'questionsToConfirm', 'expertReferral'] };
 
 /** POST { image(base64, no prefix), mimeType, language, note?, followUps?:[{q,a}], question? } */
 export default async function handler(req, res, deps = {}) {
@@ -28,28 +32,28 @@ export default async function handler(req, res, deps = {}) {
     note && `Farmer note: ${note}`,
     history && `Earlier follow-ups:\n${history}`,
     question && `Follow-up question: ${question}`,
-    'Describe only visible evidence. Give a likely crop and crop confidence from 0 to 1, or unknown with confidence 0. Give confidence from 0 to 1 in the leading possible problem explanation; explanations are not a diagnosis. Give non-chemical next steps first. Include general product types only if both crop and problem confidence are at least 0.7; otherwise use an empty list. Never give quantities, mixing, schedules or brands. Require confirmation from a qualified agriculture expert before spraying.',
+    'Return exactly the requested structured fields. Describe visible evidence separately from possible causes. Give crop and problem confidence from 0 to 1; low confidence means uncertain, not a diagnosis. Include no more than two alternate possibilities and three short questions to confirm. Give non-chemical actions, prevention and monitoring steps. Never give brands, mixes, numeric doses or quantities. Do not invent farm history. Require qualified expert confirmation before any spraying.',
   ].filter(Boolean).join('\n');
-  const system = `${SAFETY_RULES} Answer in ${LANG_NAME[lang]} only. Be short. Return JSON matching the schema. If the photo is not a plant or crop, set notAPlantPhoto true.`;
+  const system = `${SAFETY_RULES} Answer in ${LANG_NAME[lang]} only. Be concise. Return JSON matching the strict schema. If the photo is not a plant or crop, set notAPlantPhoto true and keep crop/problem findings empty. Do not add fields.`;
   const input = [{ type: 'text', text: prompt }, { type: 'image', data: image.replace(/\s/g, ''), mime_type: b.mimeType }];
-  const r = await callGemini({ input, system, schema: SCHEMA, timeoutMs: TIMEOUT_MS, ...deps });
+  const r = await callGemini({ input, system, schema: PHOTO_SCHEMA, timeoutMs: TIMEOUT_MS, ...deps });
   if (!r.ok) return failResponse(res, r);
   const d = r.data || {};
-  if (typeof d !== 'object' || Array.isArray(d) || typeof d.notAPlantPhoto !== 'boolean' || !Array.isArray(d.observations) || !Array.isArray(d.possibleExplanations) || !Array.isArray(d.safeNextSteps) || !Array.isArray(d.productTypes) || typeof d.likelyCrop !== 'string' || typeof d.cropConfidence !== 'number' || typeof d.problemConfidence !== 'number' || typeof d.expertConfirmation !== 'string') return send(res, 502, { ok: false, error: 'bad_response' });
+  const stringList = (x, max) => Array.isArray(x) && x.length <= max && x.every((v) => typeof v === 'string');
+  const possibleList = Array.isArray(d.otherPossibilities) && d.otherPossibilities.length <= 2 && d.otherPossibilities.every((p) => p && typeof p === 'object' && !Array.isArray(p) && Object.keys(p).every((k) => ['name', 'reason'].includes(k)) && typeof p.name === 'string' && typeof p.reason === 'string');
+  if (!d || typeof d !== 'object' || Array.isArray(d) || Object.keys(d).some((k) => !Object.hasOwn(PHOTO_SCHEMA.properties, k)) || typeof d.notAPlantPhoto !== 'boolean' || typeof d.likelyCrop !== 'string' || !Number.isFinite(d.cropConfidence) || d.cropConfidence < 0 || d.cropConfidence > 1 || typeof d.likelyProblem !== 'string' || !Number.isFinite(d.problemConfidence) || d.problemConfidence < 0 || d.problemConfidence > 1 || !possibleList || typeof d.visibleEvidence !== 'string' || !stringList(d.whyItHappened, 8) || !stringList(d.doNow, 8) || !stringList(d.prevention, 8) || !stringList(d.monitor, 8) || !stringList(d.questionsToConfirm, 3) || typeof d.expertReferral !== 'string') return send(res, 502, { ok: false, error: 'bad_response' });
   const out = {
     notAPlantPhoto: !!d.notAPlantPhoto,
     likelyCrop: cleanText(d.likelyCrop, lang).slice(0, 120),
-    cropConfidence: Math.max(0, Math.min(1, d.cropConfidence)),
-    problemConfidence: Math.max(0, Math.min(1, d.problemConfidence)),
-    observations: cleanList(d.observations, lang).slice(0, 6),
-    possibleExplanations: cleanList(d.possibleExplanations, lang).slice(0, 5),
-    uncertainty: cleanText(d.uncertainty, lang).slice(0, 500),
-    safeNextSteps: cleanList(d.safeNextSteps, lang).slice(0, 6),
-    // Keep product suggestions optional and deliberately brief. Never show one for an uncertain identification.
-    productTypes: d.cropConfidence >= 0.7 && d.problemConfidence >= 0.7 && d.likelyCrop.toLowerCase() !== 'unknown' ? cleanList(d.productTypes, lang).slice(0, 2) : [],
-    expertConfirmation: EXPERT_LINE[lang],
-    referral: cleanText(d.referral, lang).slice(0, 500),
+    cropConfidence: d.cropConfidence,
+    likelyProblem: cleanText(d.likelyProblem, lang).slice(0, 180),
+    problemConfidence: d.problemConfidence,
+    otherPossibilities: d.otherPossibilities.map((p) => ({ name: cleanText(p.name, lang).slice(0, 120), reason: cleanText(p.reason, lang).slice(0, 240) })),
+    visibleEvidence: cleanText(d.visibleEvidence, lang).slice(0, 600),
+    whyItHappened: cleanList(d.whyItHappened, lang).slice(0, 6),
+    doNow: cleanList(d.doNow, lang).slice(0, 6), prevention: cleanList(d.prevention, lang).slice(0, 6), monitor: cleanList(d.monitor, lang).slice(0, 6),
+    questionsToConfirm: cleanList(d.questionsToConfirm, lang).slice(0, 3), expertReferral: EXPERT_LINE[lang],
   };
-  if (!out.observations.length && !out.notAPlantPhoto) return send(res, 502, { ok: false, error: 'empty' });
+  if (!out.visibleEvidence && !out.notAPlantPhoto) return send(res, 502, { ok: false, error: 'empty' });
   return send(res, 200, { ok: true, result: out });
 }

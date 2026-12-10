@@ -16,7 +16,7 @@ const KEY = 'TEST-KEY-do-not-leak-123456';
 const res = () => { const r = { code: 0, body: null, status(n) { r.code = n; return r; }, json(o) { r.body = o; return r; } }; return r; };
 const gem = (obj) => ({ ok: true, status: 200, json: async () => ({ steps: [{ type: 'model_output', content: [{ type: 'text', text: typeof obj === 'string' ? obj : JSON.stringify(obj) }] }] }) });
 const run = async (h, body, f, env = { GEMINI_API_KEY: KEY }, extra = {}) => { const r = res(); await h({ method: 'POST', body }, r, { env, fetchImpl: f, ...extra }); return r; };
-const PHOTO_OK = { notAPlantPhoto: false, likelyCrop: 'unknown', cropConfidence: 0.2, problemConfidence: 0.2, observations: ['पानांवर पिवळे डाग दिसतात'], possibleExplanations: ['पाण्याचा ताण असू शकतो'], uncertainty: 'फोटोवरून खात्री नाही', safeNextSteps: ['शेताची पाहणी करा'], productTypes: [], expertConfirmation: 'फवारणीपूर्वी तज्ज्ञांचा सल्ला घ्या', referral: 'KVK शी बोला' };
+const PHOTO_OK = { notAPlantPhoto: false, likelyCrop: 'unknown', cropConfidence: 0.2, likelyProblem: 'पानांवर डाग', problemConfidence: 0.2, otherPossibilities: [{ name: 'पाण्याचा ताण', reason: 'पिवळेपणा दिसतो' }], visibleEvidence: 'पानांवर पिवळे डाग दिसतात', whyItHappened: ['पाण्याचा ताण असू शकतो'], doNow: ['शेताची पाहणी करा'], prevention: ['नियमित निरीक्षण करा'], monitor: ['पुढील दिवसांत डाग वाढतात का पाहा'], questionsToConfirm: ['पेरणीनंतर किती दिवस झाले?'], expertReferral: 'KVK शी बोला' };
 const IMG = Buffer.from('fake-jpeg-bytes').toString('base64');
 
 describe('Gemini request shape (mocked network only)', () => {
@@ -200,7 +200,7 @@ describe('/api/weather-answer (mocked Gemini only)', () => {
 describe('/api/crop-photo', () => {
   const body = (x = {}) => ({ image: IMG, mimeType: 'image/jpeg', language: 'mr', ...x });
   it('sends text + image parts and returns the structured result', async () => {
-    const f = vi.fn(async () => gem(PHOTO_OK)); const r = await run(photo, body({ note: 'पाने पिवळी' }), f); expect(r.code).toBe(200); expect(r.body.result.observations[0]).toContain('पिवळे');
+    const f = vi.fn(async () => gem(PHOTO_OK)); const r = await run(photo, body({ note: 'पाने पिवळी' }), f); expect(r.code).toBe(200); expect(r.body.result.visibleEvidence).toContain('पिवळे');
     const b = JSON.parse(f.mock.calls[0][1].body); expect(b.input[0].type).toBe('text'); expect(b.input[1]).toMatchObject({ type: 'image', mime_type: 'image/jpeg', data: IMG }); expect(b.store).toBe(false); expect(b.generation_config.thinking_level).toBe('low');
   });
   it('no key -> 503, nothing sent', async () => { const f = vi.fn(); expect((await run(photo, body(), f, {})).code).toBe(503); expect(f).not.toHaveBeenCalled(); });
@@ -214,17 +214,19 @@ describe('/api/crop-photo', () => {
     await run(photo, body({ followUps: fu, question: 'आणखी?' }), f); const p = JSON.parse(f.mock.calls[0][1].body).input[0].text; expect(p).toContain('Q: q1'); expect(p).toContain('आणखी?');
     expect((await run(photo, body({ followUps: [1, 2, 3, 4].map((n) => ({ q: `q${n}`, a: 'a' })) }), vi.fn())).code).toBe(429);
   });
-  it('safety: doses in any field are removed; instruction forbids doses and diagnoses', async () => {
-    const f = vi.fn(async () => gem({ ...PHOTO_OK, safeNextSteps: ['५ मिली प्रति लिटर फवारा', 'पाहणी करा'], referral: 'Use 2% EC' })); const r = await run(photo, body(), f);
-    expect(JSON.stringify(r.body)).not.toMatch(/५ मिली|2% EC/); expect(r.body.result.safeNextSteps).toHaveLength(2); expect(JSON.parse(f.mock.calls[0][1].body).system_instruction).toMatch(/NEVER give pesticide/);
+  it('safety: doses in any field are removed; prompt forbids doses, mixing and brands', async () => {
+    const f = vi.fn(async () => gem({ ...PHOTO_OK, doNow: ['५ मिली प्रति लिटर फवारा', 'पाहणी करा'], expertReferral: 'Use 2% EC' })); const r = await run(photo, body(), f);
+    expect(JSON.stringify(r.body)).not.toMatch(/५ मिली|2% EC/); expect(r.body.result.doNow).toHaveLength(2);
+    const request = JSON.parse(f.mock.calls[0][1].body); const prompt = `${request.system_instruction} ${request.input[0].text}`; expect(prompt).toMatch(/doses, quantities, dilution ratios, mixes/); expect(prompt).toMatch(/Never give brands, mixes, numeric doses/); expect(prompt).toMatch(/qualified expert confirmation/);
   });
-  it('suppresses product types when either crop or problem confidence is low', async () => {
-    const uncertain = { ...PHOTO_OK, likelyCrop: 'cotton', cropConfidence: 0.95, problemConfidence: 0.35, productTypes: ['general product type'] };
-    const r = await run(photo, body(), async () => gem(uncertain)); expect(r.body.result.productTypes).toEqual([]);
-    const sure = { ...uncertain, problemConfidence: 0.85 }; const r2 = await run(photo, body(), async () => gem(sure)); expect(r2.body.result.productTypes).toEqual(['general product type']);
+  it('preserves bounded confidence, alternatives and confirmation questions', async () => {
+    const uncertain = { ...PHOTO_OK, likelyCrop: 'cotton', cropConfidence: 0.95, problemConfidence: 0.35, otherPossibilities: [{ name: 'A', reason: 'B' }, { name: 'C', reason: 'D' }] };
+    const r = await run(photo, body(), async () => gem(uncertain)); expect(r.body.result.cropConfidence).toBe(0.95); expect(r.body.result.problemConfidence).toBe(0.35); expect(r.body.result.otherPossibilities).toHaveLength(2);
+    expect((await run(photo, body(), async () => gem({ ...uncertain, questionsToConfirm: ['a', 'b', 'c', 'd'] }))).body.error).toBe('bad_response');
+    expect((await run(photo, body(), async () => gem({ ...uncertain, cropConfidence: 1.1 }))).body.error).toBe('bad_response');
   });
   it('not-a-plant photo is passed through; failures give safe errors; 60 s timeout is configured', async () => {
-    expect((await run(photo, body(), async () => gem({ ...PHOTO_OK, notAPlantPhoto: true, observations: [] }))).body.result.notAPlantPhoto).toBe(true);
+    expect((await run(photo, body(), async () => gem({ ...PHOTO_OK, notAPlantPhoto: true, visibleEvidence: '' }))).body.result.notAPlantPhoto).toBe(true);
     expect((await run(photo, body(), async () => ({ ok: false, status: 503, json: async () => ({}) }))).body.error).toBe('overloaded');
     expect((await import('../../api/crop-photo.js')).TIMEOUT_MS).toBe(90000); expect((await import('../../api/parse.js')).TIMEOUT_MS).toBe(60000);
   });
