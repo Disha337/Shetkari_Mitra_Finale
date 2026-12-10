@@ -60,6 +60,15 @@ describe('forecast selection and code fallback (mocked Open-Meteo responses)', (
 });
 
 describe('weather answer routing', () => {
+  it('collects and confirms a missing crop before final weather advice', async () => {
+    const forecast = { source: 'Open-Meteo', location: 'Baramati', date: '2026-12-10', day_label_key: 'weather.tomorrow', age_minutes: 3, stale: false, crop: null, daily: { rain_probability_percent: 10, rainfall_mm: 0, maximum_wind_kmh: 5, minimum_temperature_c: 20, maximum_temperature_c: 28 }, two_hour_steps: [{ time: '2026-12-10T08:00', temperature_c: 22, rain_chance_percent: 0, wind_kmh: 4 }] };
+    const ai = { askWeather: vi.fn().mockResolvedValueOnce({ ok: true, answer: '', followUpQuestion: 'Which crop is this for?' }).mockResolvedValueOnce({ ok: true, answer: 'Conditions look more suitable. Follow the label and consult KVK.' }) };
+    const a = mkAssistant({ getWeatherForecast: async () => ({ ok: true, forecast, metadata: { date: forecast.date, dayKey: forecast.day_label_key, location: forecast.location, ageMinutes: 3, stale: false } }), ai });
+    expect(await a.submit('Can I spray tomorrow?')).toMatchObject({ source: 'ai-followup', awaiting: 'slot' });
+    expect(await a.submit('Onion')).toMatchObject({ source: 'advisor-confirm', awaiting: 'yesno' });
+    expect(ai.askWeather.mock.calls[1][1].crop).toBe('onion');
+    expect((await a.submit('yes')).source).toBe('weather-ai');
+  });
   it('sends spray questions to Gemini with the provided forecast and falls back to computed text on failure', async () => {
     const forecast = { source: 'Open-Meteo', location: 'Baramati', date: '2026-12-10', day_label_key: 'weather.tomorrow', age_minutes: 3, stale: false, crop: 'onion', daily: { rain_probability_percent: 70, rainfall_mm: 4.5, maximum_wind_kmh: 18, minimum_temperature_c: 21, maximum_temperature_c: 32 }, two_hour_steps: [{ time: '2026-12-10T08:00', temperature_c: 24.5, rain_chance_percent: 10, wind_kmh: 6 }] };
     const ai = { askWeather: vi.fn(async () => ({ ok: false, error: 'timeout' })) };

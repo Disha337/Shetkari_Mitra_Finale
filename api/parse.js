@@ -3,7 +3,7 @@ import { cleanText, looksLikeDose, containsProductOrBrand, containsMixingAdvice,
 import { matchAdvisories, isCropProblemQuestion } from '../src/data/advisories.js';
 import { t } from '../src/i18n/index.js';
 export const TIMEOUT_MS = 60000;
-const SCHEMA = { type: 'object', properties: { answer: { type: 'string' }, followUpQuestion: { type: 'string' } }, required: ['answer'] };
+const SCHEMA = { type: 'object', additionalProperties: false, properties: { answer: { type: 'string' }, followUpQuestion: { type: 'string' } }, required: ['answer'] };
 
 export function validateAdvisorAnswer(answer, advisoryEntries = []) {
   let unchecked = String(answer || ''); const usedVerified = [];
@@ -34,14 +34,14 @@ export default async function handler(req, res, deps = {}) {
   const input = contextJson ? JSON.stringify({ question: text, context: body.context, advisories: matchedAdvisories }) : text;
   const r = await callGemini({ input, system, schema: SCHEMA, timeoutMs: TIMEOUT_MS, ...deps });
   if (!r.ok) return failResponse(res, r);
-  if (!r.data || typeof r.data !== 'object' || Array.isArray(r.data) || typeof r.data.answer !== 'string') return send(res, 502, { ok: false, error: 'bad_response' });
+  if (!r.data || typeof r.data !== 'object' || Array.isArray(r.data) || Object.keys(r.data).some((key) => !['answer', 'followUpQuestion'].includes(key)) || typeof r.data.answer !== 'string') return send(res, 502, { ok: false, error: 'bad_response' });
   if (r.data.followUpQuestion !== undefined && typeof r.data.followUpQuestion !== 'string') return send(res, 502, { ok: false, error: 'bad_response' });
   const followUpQuestion = String(r.data.followUpQuestion || '').trim().slice(0, 240);
   const rawAnswer = String(r.data.answer || '').trim();
-  if (followUpQuestion && (rawAnswer || followUpQuestion.split(/\s+/u).length > 20)) return send(res, 502, { ok: false, error: 'bad_response' });
+  if (followUpQuestion && (rawAnswer || followUpQuestion.split(/\s+/u).length > 20 || (followUpQuestion.match(/[?？]/gu) || []).length > 1)) return send(res, 502, { ok: false, error: 'bad_response' });
   if (!followUpQuestion && !rawAnswer) return send(res, 502, { ok: false, error: 'empty' });
   if (contextJson && !validateAdvisorAnswer(rawAnswer, matchedAdvisories)) return send(res, 502, { ok: false, error: 'unsafe_response' });
-  if (rawAnswer.split(/\s+/u).filter(Boolean).length > 200) return send(res, 502, { ok: false, error: 'too_long' });
-  const answer = cleanText(rawAnswer, lang).slice(0, 2000).trim();
+  if (rawAnswer.split(/\s+/u).filter(Boolean).length > 180) return send(res, 502, { ok: false, error: 'too_long' });
+  const answer = rawAnswer ? `${cleanText(rawAnswer, lang).slice(0, 1800).trim()} ${t(lang, 'advisor.expertReminder')}`.trim() : '';
   return send(res, 200, { ok: true, answer, ...(followUpQuestion ? { followUpQuestion } : {}), ...(!followUpQuestion && contextJson && isCropProblemQuestion(text) ? { advisoryNote: t(lang, 'advisory.noVerifiedMedicine') } : {}) });
 }

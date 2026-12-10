@@ -44,13 +44,20 @@ describe('Gemini request shape (mocked network only)', () => {
   });
 });
 describe('/api/parse', () => {
-  it('success returns the answer and never the key', async () => { const r = await run(parse, { text: 'टोमॅटो', language: 'hi' }, async () => gem({ answer: 'पानों की जाँच करें।' })); expect(r.code).toBe(200); expect(r.body).toEqual({ ok: true, answer: 'पानों की जाँच करें।' }); expect(JSON.stringify(r.body)).not.toContain(KEY); });
+  it('success returns the answer with the required localized expert reminder and never the key', async () => { const r = await run(parse, { text: 'टोमॅटो', language: 'hi', context: {} }, async () => gem({ answer: 'पानों की जाँच करें।' })); expect(r.code).toBe(200); expect(r.body).toEqual({ ok: true, answer: 'पानों की जाँच करें। स्थानीय पुष्टि के लिए कृषि अधिकारी या KVK से सलाह लें।' }); expect(JSON.stringify(r.body)).not.toContain(KEY); });
   it('passes the supplied farm context and returns one validated follow-up question', async () => {
     const context = { today: '2026-12-10', season: 'rabi', crops: ['onion'], recentActivities: [{ activity: 'irrigation' }] };
     const f = vi.fn(async () => gem({ answer: '', followUpQuestion: 'How many days since sowing?' }));
     const r = await run(parse, { text: 'What should I do about onion leaves?', language: 'en', context }, f);
     expect(r.code).toBe(200); expect(r.body).toEqual({ ok: true, answer: '', followUpQuestion: 'How many days since sowing?' });
     const req = JSON.parse(f.mock.calls[0][1].body); expect(req.input).toContain(JSON.stringify(context)); expect(req.system_instruction).toContain('at most ONE short follow-up question');
+  });
+  it('requires the selected-language expert reminder, rejects extra JSON fields and unverified money amounts', async () => {
+    const context = { today: '2026-12-10' };
+    const good = await run(parse, { text: 'How should I scout?', language: 'en', context }, async () => gem({ answer: 'Inspect several plants and ask your local KVK.' }));
+    expect(good.body.answer).toContain('For local confirmation, consult your agriculture officer or KVK.');
+    expect((await run(parse, { text: 'q', context }, async () => gem({ answer: 'Check the field.', extra: true }))).body.error).toBe('bad_response');
+    expect(validateAdvisorAnswer('The cost is ₹500.', [])).toBe(false);
   });
   it('sends only crop/problem-matched unverified advisory context and adds the localized no-dose reminder', async () => {
     const f = vi.fn(async () => gem({ answer: 'Inspect the maize whorl and ask KVK to confirm the cause.' }));
@@ -166,7 +173,7 @@ describe('/api/weather-answer (mocked Gemini only)', () => {
     ['en', good],
   ])('validates answers in %s', async (language, answer) => { expect((await run(weatherAnswer, { text: 'spray tomorrow', language, forecast }, async () => gem({ answer }))).code).toBe(200); });
   it('requires a crop question when crop is missing', async () => {
-    const noCrop = { ...forecast, crop: null }; const response = await run(weatherAnswer, { text: 'Can I spray tomorrow?', language: 'en', forecast: noCrop }, async () => gem({ answer: good, followUpQuestion: 'Which crop is this for?' })); expect(response.code).toBe(200); expect(response.body.followUpQuestion).toBe('Which crop is this for?');
+    const noCrop = { ...forecast, crop: null }; const response = await run(weatherAnswer, { text: 'Can I spray tomorrow?', language: 'en', forecast: noCrop }, async () => gem({ answer: '', followUpQuestion: 'Which crop is this for?' })); expect(response.code).toBe(200); expect(response.body).toEqual({ ok: true, answer: '', followUpQuestion: 'Which crop is this for?' });
   });
   it.each([
     'Apply 10 ml per litre; follow the product label and consult your agriculture officer or KVK.',

@@ -7,7 +7,7 @@ import { AI_OFF } from './ai.js';
 import { parse, parseConfirmation } from './parser.js';
 import { todayISO } from './dateUtils.js';
 import { detectWeatherWorkQuestion, fallbackWeatherWorkAnswer } from './weatherWork.js';
-import { detectCropPlanningQuestion } from './cropPlanning.js';
+import { detectCropPlanningQuestion, cropIdFromName } from './cropPlanning.js';
 export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherForecast }) {
   let busy = false;
   let advisor = null;
@@ -69,7 +69,12 @@ export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherFore
           const lang = getLang();
           const weatherMeta = forecastContext.metadata || null;
           if (forecastContext.ok && forecastContext.forecast?.two_hour_steps?.length) {
-            const result = await startAdvisor({ prompt: text, context, request: (farmContext) => ai.askWeather(text, forecastContext.forecast, lang, ...(farmContext ? [farmContext] : [])), source: 'weather-ai', weatherMeta, onAiStart });
+            const request = (farmContext) => {
+              const answeredCrop = farmContext?.followUpAnswers?.map((item) => cropIdFromName(item.answer)).find(Boolean);
+              const forecast = answeredCrop && !forecastContext.forecast.crop ? { ...forecastContext.forecast, crop: answeredCrop } : forecastContext.forecast;
+              return ai.askWeather(text, forecast, lang, ...(farmContext ? [farmContext] : []));
+            };
+            const result = await startAdvisor({ prompt: text, context, request, source: 'weather-ai', weatherMeta, onAiStart });
             return result.source === 'ai-failed' ? { source: 'weather-fallback', reply: fallbackWeatherWorkAnswer(forecastContext.forecast, lang), weatherMeta } : result;
           }
           return { source: 'weather-fallback', reply: fallbackWeatherWorkAnswer(forecastContext.forecast, lang), weatherMeta };
