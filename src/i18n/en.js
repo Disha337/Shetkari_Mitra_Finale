@@ -1,4 +1,5 @@
 export default {
+  'ledger.allTypes': 'All', 'ledger.showAllCrops': 'Show all crops', 'ledger.showTopCrops': 'Show top 5',
   'app.title': 'Shetkari Mitra', 'app.tagline': 'In your language, for your farm.',
   'nav.home': 'Home', 'nav.diary': 'Diary', 'nav.weather': 'Weather', 'nav.settings': 'Settings', 'nav.label': 'Main menu',
   'lang.label': 'Language', 'lang.mr': 'मराठी', 'lang.hi': 'हिंदी', 'lang.en': 'English',

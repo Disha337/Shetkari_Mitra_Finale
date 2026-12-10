@@ -1,4 +1,5 @@
 export default {
+  'ledger.allTypes': 'सर्व', 'ledger.showAllCrops': 'सर्व पिके दाखवा', 'ledger.showTopCrops': 'कमी दाखवा',
   'app.title': 'शेतकरी मित्र', 'app.tagline': 'तुमच्या भाषेत, तुमच्या शेतीसाठी.',
   'nav.home': 'मुख्य', 'nav.diary': 'डायरी', 'nav.weather': 'हवामान', 'nav.settings': 'सेटिंग्ज', 'nav.label': 'मुख्य मेनू',
   'lang.label': 'भाषा', 'lang.mr': 'मराठी', 'lang.hi': 'हिंदी', 'lang.en': 'English',

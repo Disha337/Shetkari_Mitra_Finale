@@ -78,31 +78,45 @@ function DiaryCapture({ store, refresh, tr, lang }) {
   </section>;
 }
 
-export function FinanceBarGraph({ title, rows, color, id, emptyText }) {
-  const visible = rows.filter((r) => Number(r.value) > 0);
+export function FinanceBarGraph({ title, rows, color, id, emptyText, tr = (key) => key }) {
+  const [showAll, setShowAll] = useState(false);
+  const allRows = selectTopCropRows(rows, true);
+  const visible = showAll ? allRows : allRows.slice(0, 5);
   const max = Math.max(1, ...visible.map((r) => Number(r.value)));
   const rowHeight = 44; const width = 360; const height = visible.length * rowHeight + 20;
   return <section id={id} className="card finance-graph" aria-label={title}>
     <h3>{title}</h3>
     {!visible.length ? <p className="small">{emptyText}</p> : <>
-      <svg role="img" aria-label={`${title}: ${visible.map((r) => `${r.label} ${inr(r.value)}`).join(', ')}`} viewBox={`0 0 ${width} ${height}`} width="100%" height={height}>
+      <svg role="img" aria-label={`${title}: ${allRows.map((r) => `${r.label} ${inr(r.value)}`).join(', ')}`} viewBox={`0 0 ${width} ${height}`} width="100%" height={height}>
         {visible.map((r, i) => { const y = i * rowHeight + 8; const barWidth = Math.max(3, (Number(r.value) / max) * 340); return <g key={r.crop}>
           <rect x="4" y={y + 5} width="340" height="22" rx="10" fill="#e8efe5"/><rect x="4" y={y + 5} width={barWidth} height="22" rx="10" fill={color}/>
         </g>; })}
       </svg>
-      <ul className="number-list">{visible.map((r) => <li key={`alt-${r.crop}`}><span>{r.label}</span><b>{inr(r.value)}</b></li>)}</ul>
+      <ul className="number-list">{allRows.map((r) => <li key={`alt-${r.crop}`}><span>{r.label}</span><b>{inr(r.value)}</b></li>)}</ul>
+      {allRows.length > 5 && <button type="button" className="b light" onClick={() => setShowAll((value) => !value)}>{tr(showAll ? 'ledger.showTopCrops' : 'ledger.showAllCrops')}</button>}
     </>}
   </section>;
+}
+
+export function selectTopCropRows(rows = [], showAll = false) {
+  const ordered = rows.filter((row) => Number(row.value) > 0).sort((a, b) => Number(b.value) - Number(a.value));
+  return showAll ? ordered : ordered.slice(0, 5);
+}
+
+export function selectTransactionRows(records = [], { period = 'month', crop = '', type = 'all', today = todayISO() } = {}) {
+  return filterLedger(records, { period, crop, today })
+    .filter((row) => type === 'all' || row.type === type)
+    .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
 }
 
 function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode }) {
   const [type, setType] = useState('expense'); const [amount, setAmount] = useState(''); const [note, setNote] = useState(''); const [date, setDate] = useState(todayISO());
   const [crop, setCrop] = useState('other'); const [category, setCategory] = useState('other'); const [pending, setPending] = useState(null); const [voiceText, setVoiceText] = useState('');
-  const [err, setErr] = useState(''); const [saving, setSaving] = useState(false); const [aiBusy, setAiBusy] = useState(false); const [retryable, setRetryable] = useState(false); const [del, setDel] = useState(null); const [period, setPeriod] = useState('month'); const [filterCrop, setFilterCrop] = useState(''); const [captureOpen, setCaptureOpen] = useState(false); const [editId, setEditId] = useState(null); const [editForm, setEditForm] = useState(null);
+  const [err, setErr] = useState(''); const [saving, setSaving] = useState(false); const [aiBusy, setAiBusy] = useState(false); const [retryable, setRetryable] = useState(false); const [del, setDel] = useState(null); const [period, setPeriod] = useState('month'); const [filterCrop, setFilterCrop] = useState(''); const [transactionType, setTransactionType] = useState('all'); const [captureOpen, setCaptureOpen] = useState(false); const [editId, setEditId] = useState(null); const [editForm, setEditForm] = useState(null);
   const [view, setView] = useState('summary'); const [transactionLimit, setTransactionLimit] = useState(10);
   const stop = useRef(null); const saveLock = useRef(false); const aiController = useRef(null);
   const filtered = filterLedger(recs, { period, crop: filterCrop, today: todayISO() });
-  const tot = totals(filtered); const rs = [...recs].filter((r) => r.confirmed !== false && r.status !== 'pending' && r.status !== 'cancelled').sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+  const tot = totals(filtered); const rs = selectTransactionRows(recs, { period, crop: filterCrop, type: transactionType, today: todayISO() });
   const visibleTransactions = rs.slice(0, transactionLimit);
   const labels = Object.fromEntries(LEDGER_CROPS.map((c) => [c, tr(c === 'other' ? 'crop.other' : `crop.${c}`)]));
   const expenseRows = ledgerByCrop(filtered, 'expense', labels).filter((r) => r.value > 0); const incomeRows = ledgerByCrop(filtered, 'income', labels).filter((r) => r.value > 0);
@@ -156,8 +170,8 @@ function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode }
     <section className="card khata" aria-label={tr('ledger.khata')}><h2>📘 {tr('ledger.khata')}</h2>
       {demoMode && <p className="tag" role="status">{tr('demo.sampleData')}</p>}
       <div className="seg" role="group" aria-label={tr('ledger.period')}>
-        {['week', 'month', 'year'].map((p) => <button key={p} type="button" aria-pressed={period === p} className={period === p ? 'on' : ''} onClick={() => setPeriod(p)}>{tr(`ledger.${p}`)}</button>)}
-      </div><label className="fld">{tr('ledger.cropFilter')}<select value={filterCrop} onChange={(e) => setFilterCrop(e.target.value)}><option value="">{tr('diary.all')}</option>{LEDGER_CROPS.map((c) => <option key={c} value={c}>{trCrop(c)}</option>)}</select></label>
+        {['week', 'month', 'year'].map((p) => <button key={p} type="button" aria-pressed={period === p} className={period === p ? 'on' : ''} onClick={() => { setPeriod(p); setTransactionLimit(10); }}>{tr(`ledger.${p}`)}</button>)}
+      </div><label className="fld">{tr('ledger.cropFilter')}<select value={filterCrop} onChange={(e) => { setFilterCrop(e.target.value); setTransactionLimit(10); }}><option value="">{tr('diary.all')}</option>{LEDGER_CROPS.map((c) => <option key={c} value={c}>{trCrop(c)}</option>)}</select></label>
       <button type="button" className="b light" onClick={() => setView('farm')}>{tr('ledger.farmSummary')}</button>
     </section>
     <button type="button" className="b big" onClick={() => setCaptureOpen((open) => !open)}>＋ {tr('ledger.addRecord')}</button>
@@ -167,8 +181,8 @@ function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode }
       {err && <p className="small err" role="alert">{err}</p>}{!aiBusy && retryable && err === tr('ledger.aiFailed') && <button type="button" className="b light" onClick={parseVoiceText}>{tr('ledger.aiRetry')}</button>}
     </section>}
     <section className="card"><div className="finance-tiles"><article><span>{tr('ledger.totalIncome')}</span><b className="inc">{inr(tot.income)}</b></article><article><span>{tr('ledger.totalExpense')}</span><b className="exp">{inr(tot.expense)}</b></article><article><span>{tr('ledger.recordedDifference')}</span><b>{inr(tot.balance)}</b></article></div><p className="small">{tr('ledger.recordCount', { n: tot.count })}</p><p className="small">{tr('ledger.incomplete')}</p><button type="button" className="b light" onClick={speakSummary}>🔊 {tr('ledger.listen')}</button></section>
-    <FinanceBarGraph id="expense-graph" title={tr('ledger.expenseByCrop')} rows={expenseRows} color="#b71c1c" emptyText={tr('ledger.chartEmpty')} />
-    <FinanceBarGraph id="income-graph" title={tr('ledger.incomeByCrop')} rows={incomeRows} color="#1B5E20" emptyText={tr('ledger.chartEmpty')} />
+    <FinanceBarGraph id="expense-graph" title={tr('ledger.expenseByCrop')} rows={expenseRows} color="#b71c1c" emptyText={tr('ledger.chartEmpty')} tr={tr} />
+    <FinanceBarGraph id="income-graph" title={tr('ledger.incomeByCrop')} rows={incomeRows} color="#1B5E20" emptyText={tr('ledger.chartEmpty')} tr={tr} />
     <section className="card"><div className="advice"><b>{tr('ledger.observations')}</b>{!observations.hasRecords ? <p>{tr('ledger.noObservationData')}</p> : <>
       {observations.highestExpenseCrop && <p>{tr('ledger.noteHighestCrop', { crop: observations.highestExpenseCrop.label, amount: inr(observations.highestExpenseCrop.amount) })}</p>}
       {observations.largestCategory && <p>{tr('ledger.noteCategoryShare', { category: observations.largestCategory.label, amount: inr(observations.largestCategory.amount), share: observations.largestCategory.share })}</p>}
@@ -195,7 +209,7 @@ function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode }
       <div className="row"><button type="button" className="b" disabled={saving || !(amountValue(pending.amount) > 0) || !pending.crop || !pending.date} onClick={saveConfirmed}>{saving ? tr('diary.saving') : `✅ ${tr('ledger.confirmSave')}`}</button><button type="button" className="b no" disabled={saving} onClick={() => setPending(null)}>{tr('diary.cancel')}</button></div>
     </section>}
     {err && !captureOpen && <p className="small err" role="alert">{err}</p>}
-    <section className="card"><h3>{tr('ledger.transactions')}</h3>{rs.length ? <>{visibleTransactions.map((r) => (<div key={r.id} className="entry col"><div className="khrow"><span>{r.date} · {tr(`ledger.${r.type}`)} · {trCrop(r.crop || 'other')} · {tr(`ledger.category.${r.category || 'other'}`)}{r.note ? ` · ${r.note}` : ''} {r.sample && <span className="tag">{tr('demo.sampleData')}</span>}</span><b className={r.type === 'income' ? 'inc' : 'exp'}>{inr(r.amount)}</b></div>
+    <section className="card"><h3>{tr('ledger.transactions')}</h3><label className="fld">{tr('ledger.type')}<select aria-label={tr('ledger.type')} value={transactionType} onChange={(e) => { setTransactionType(e.target.value); setTransactionLimit(10); }}><option value="all">{tr('ledger.allTypes')}</option><option value="expense">{tr('ledger.expense')}</option><option value="income">{tr('ledger.income')}</option></select></label>{rs.length ? <>{visibleTransactions.map((r) => (<div key={r.id} className="entry col"><div className="khrow"><span>{r.date} · {tr(`ledger.${r.type}`)} · {trCrop(r.crop || 'other')} · {tr(`ledger.category.${r.category || 'other'}`)}{r.note ? ` · ${r.note}` : ''} {r.sample && <span className="tag">{tr('demo.sampleData')}</span>}</span><b className={r.type === 'income' ? 'inc' : 'exp'}>{inr(r.amount)}</b></div>
       {editId === r.id && editForm ? <><div className="seg">{['expense', 'income'].map((k) => <button key={k} type="button" aria-pressed={editForm.type === k} className={editForm.type === k ? 'on' : ''} onClick={() => setEditForm({ ...editForm, type: k, category: 'other' })}>{tr(`ledger.${k}`)}</button>)}</div><label className="fld">{tr('ledger.amount')}<input inputMode="decimal" value={editForm.amount} onChange={(e) => setEditForm({ ...editForm, amount: e.target.value })}/></label><label className="fld">{tr('ledger.crop')}<select value={editForm.crop} onChange={(e) => setEditForm({ ...editForm, crop: e.target.value })}>{LEDGER_CROPS.map((c) => <option key={c} value={c}>{trCrop(c)}</option>)}</select></label><label className="fld">{tr('ledger.category')}<select value={editForm.category} onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}>{(editForm.type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map((c) => <option key={c} value={c}>{tr(`ledger.category.${c}`)}</option>)}</select></label><label className="fld">{tr('ledger.note')}<input value={editForm.note || ''} onChange={(e) => setEditForm({ ...editForm, note: e.target.value })}/></label><label className="fld">{tr('ledger.date')}<input type="date" value={editForm.date} onChange={(e) => setEditForm({ ...editForm, date: e.target.value })}/></label><div className="row"><button type="button" className="b" onClick={saveEdit}>{tr('diary.save')}</button><button type="button" className="b light" onClick={() => { setEditId(null); setEditForm(null); }}>{tr('diary.cancel')}</button></div></>
         : <div className="row"><button type="button" className="b light" onClick={() => { setEditId(r.id); setEditForm({ ...r }); setDel(null); }}>✏️ {tr('diary.edit')}</button>{del === r.id ? <><span className="grow">{tr('diary.deleteAsk')}</span><button type="button" className="b no" onClick={() => { ledger.remove(r.id); setDel(null); refresh(); }}>{tr('common.yes')}</button><button type="button" className="b light" onClick={() => setDel(null)}>{tr('common.no')}</button></> : <button type="button" className="b light" onClick={() => setDel(r.id)}>🗑️ {tr('diary.delete')}</button>}</div>}</div>))}{rs.length > 10 && <div className="row list-paging">{transactionLimit < rs.length && <button type="button" className="b light" onClick={() => setTransactionLimit((n) => n + 10)}>{tr('diary.showMore')}</button>}{transactionLimit > 10 && <button type="button" className="b light" onClick={() => setTransactionLimit(10)}>{tr('diary.showLess')}</button>}</div>}</> : <p>{tr('ledger.empty')}</p>}</section>
   </>;

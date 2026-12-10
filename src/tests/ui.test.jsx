@@ -4,7 +4,7 @@ import { renderToString as rts } from 'react-dom/server';
 import App from '../App.jsx';
 import { PhotoScreen } from '../components/PhotoScreen.jsx';
 import { SettingsScreen } from '../components/SettingsScreen.jsx';
-import { DiaryScreen, FinanceBarGraph } from '../components/DiaryScreen.jsx';
+import { DiaryScreen, FinanceBarGraph, selectTopCropRows, selectTransactionRows } from '../components/DiaryScreen.jsx';
 import { WeatherPanel } from '../components/WeatherPanel.jsx';
 import { ConfirmCard } from '../components/ConfirmCard.jsx';
 import { SchemesScreen } from '../components/SchemesScreen.jsx';
@@ -64,6 +64,35 @@ describe('other screens render', () => {
   it('renders a labelled standalone financial graph with a text alternative', () => {
     const h = renderToString(<FinanceBarGraph title="Expenses" rows={[{ crop: 'sugarcane', label: 'Sugarcane', value: 2000 }]} color="#b71c1c" />);
     expect(h).toContain('<svg'); expect(h).toContain('Expenses: Sugarcane ₹2,000'); expect(h).toContain('Sugarcane'); expect(h).toContain('₹2,000');
+  });
+  it('shows the top five chart crops, keeps all crops in the text alternative, and offers expand/collapse only above five', () => {
+    const rows = Array.from({ length: 7 }, (_, index) => ({ crop: `crop-${index}`, label: `Crop ${index}`, value: 700 - index * 100 }));
+    const h = renderToString(<FinanceBarGraph title="Expenses" rows={rows} color="#b71c1c" tr={(key) => t('en', key)} />);
+    expect((h.match(/<g/g) || [])).toHaveLength(5); expect((h.match(/<li/g) || [])).toHaveLength(7); expect(h).toContain('Show all crops');
+    expect(selectTopCropRows(rows).map((row) => row.crop)).toEqual(['crop-0', 'crop-1', 'crop-2', 'crop-3', 'crop-4']);
+    expect(selectTopCropRows(rows, true)).toHaveLength(7);
+    const five = renderToString(<FinanceBarGraph title="Expenses" rows={rows.slice(0, 5)} color="#b71c1c" tr={(key) => t('en', key)} />);
+    expect(five).not.toContain('Show all crops'); expect(five).not.toContain('Show top 5');
+  });
+  it('combines transaction type, period and crop filters, while truncating charts leaves totals based on all selected crops', () => {
+    const today = '2026-12-10';
+    const rows = [
+      { id: '1', type: 'expense', amount: 7000, crop: 'cotton', date: today, createdAt: 1, confirmed: true },
+      { id: '2', type: 'income', amount: 6000, crop: 'cotton', date: today, createdAt: 2, confirmed: true },
+      { id: '3', type: 'expense', amount: 5000, crop: 'sugarcane', date: today, confirmed: true },
+      { id: '4', type: 'expense', amount: 4000, crop: 'maize', date: today, confirmed: true },
+      { id: '5', type: 'expense', amount: 3000, crop: 'jowar', date: today, confirmed: true },
+      { id: '6', type: 'expense', amount: 2000, crop: 'wheat', date: today, confirmed: true },
+      { id: '7', type: 'expense', amount: 1000, crop: 'soybean', date: today, confirmed: true },
+      { id: '8', type: 'expense', amount: 9000, crop: 'cotton', date: '2026-11-30', confirmed: true },
+      { id: '9', type: 'expense', amount: 8000, crop: 'onion', date: today, confirmed: true },
+    ];
+    expect(selectTransactionRows(rows, { period: 'month', crop: 'cotton', type: 'expense', today }).map((row) => row.id)).toEqual(['1']);
+    expect(selectTransactionRows(rows, { period: 'month', crop: 'cotton', type: 'all', today }).map((row) => row.id)).toEqual(['2', '1']);
+    const store = createStore({ getItem: () => null, setItem() {}, removeItem() {} }); const ledger = createLedger({ getItem: () => null, setItem() {}, removeItem() {} });
+    const p = { entries: [], store, ledger, ledgerRecs: rows.slice(0, 7), refresh: noop, refreshLedger: noop, tr, lang: 'mr', setTab: noop };
+    const h = renderToString(<DiaryScreen {...p} tab="ledger" />);
+    expect(h).toContain('₹22,000'); expect(h).toContain(tr('crop.soybean')); expect(h).toContain('₹1,000'); expect((h.match(/<g/g) || [])).toHaveLength(6);
   });
   it('weather panel: fresh, stale, unavailable, loading', () => {
     const w = { temp: 30, wind: 8, rain: 40, code: 61, days: [{ code: 1, max: 33, min: 22, rain: 20 }, { code: 61, max: 30, min: 21, rain: 70 }] };
