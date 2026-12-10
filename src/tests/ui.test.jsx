@@ -51,9 +51,13 @@ describe('other screens render', () => {
     expect((h.match(/class="photo-part"/g) || [])).toHaveLength(4); expect(h).toContain(tr('ai.label'));
     expect(h).toContain(tr('photo.medicineAsk')); expect(h).not.toContain('STORED-DOSE');
     const medicated = renderToString(<PhotoResultCard result={{ ...result, verifiedAdvisory: { actives: [{ name: 'Generic active', dose: 'STORED-DOSE', doseUnit: 'STORED-UNIT' }], preHarvestInterval: 'STORED-PHI', safetyNotes: ['STORED-SAFETY'], source: { name: 'Official source', year: 2026 } } }} tr={(k) => t('en', k)} lang="en" />);
-    for (const text of ['Generic active STORED-DOSE STORED-UNIT', 'STORED-PHI', 'STORED-SAFETY', 'Official source, 2026']) expect(medicated).toContain(text);
+    expect(medicated).toContain(t('en', 'photo.medicineAsk')); expect(medicated).not.toMatch(/Generic active|STORED-DOSE|STORED-PHI|STORED-SAFETY|Official source/);
   });
   it('settings has language, demo, reset, samples, voice controls', () => { const h = renderToString(<SettingsScreen tr={tr} lang="mr" setLang={noop} onSample={noop} onDemo={noop} onReset={noop} reminderOn setReminderOn={noop} />); for (const k of ['settings.language', 'settings.demo', 'settings.reset', 'sample.1', 'speech.mute', 'speech.replay', 'speech.stop']) expect(h, k).toContain(tr(k)); });
+  it('settings explains local-only storage and offers backup export and import', () => {
+    const h = renderToString(<SettingsScreen tr={tr} lang="mr" setLang={noop} onSample={noop} onDemo={noop} onReset={noop} onExportBackup={() => true} onRestoreBackup={noop} reminderOn setReminderOn={noop} />);
+    expect(h).toContain(tr('settings.privacyStorage')); expect(h).toContain(tr('settings.backupExport')); expect(h).toContain(tr('settings.backupImport')); expect(h).toContain('accept="application/json,.json"');
+  });
   it('demo settings identify the sample dataset and provide exit/reset controls', () => {
     const h = renderToString(<SettingsScreen tr={tr} lang="mr" setLang={noop} onSample={noop} onDemo={noop} onReset={noop} onResetDemo={noop} onExitDemo={noop} demoMode reminderOn setReminderOn={noop} />);
     expect(h).toContain(tr('demo.sampleData')); expect(h).toContain(tr('settings.demoExit')); expect(h).toContain(tr('settings.demoReset'));
@@ -71,6 +75,12 @@ describe('other screens render', () => {
     expect(h).toContain('₹2,000'); expect(h).toContain('₹3,000'); expect(h).toContain(tr('ledger.addRecord')); expect(h).toContain('<details'); expect(h).toContain(tr('ledger.manualEntry'));
     expect(h).toContain(tr('ledger.farmSummary'));
   });
+  it('continues a Home financial transcript in the Finance review form without saving it', () => {
+    const store = createStore({ getItem: () => null, setItem() {}, removeItem() {} }); const ledger = createLedger({ getItem: () => null, setItem() {}, removeItem() {} });
+    const transcript = 'आज खतासाठी 25,000 रुपये खर्च झाले';
+    const h = renderToString(<DiaryScreen entries={[]} store={store} ledger={ledger} ledgerRecs={[]} refresh={noop} refreshLedger={noop} tr={tr} lang="mr" tab="ledger" setTab={noop} initialLedgerText={transcript} />);
+    expect(h).toContain(transcript); expect(h).toContain(tr('ledger.review')); expect(h).not.toContain(tr('ledger.confirmTitle')); expect(store.list()).toHaveLength(0); expect(ledger.list()).toHaveLength(0);
+  });
   it('renders no more than four plan cards, labelled estimates, and only matching farmer records', () => {
     const crop = { cropId: 'maize', name: 'Maize', whySuitable: 'May suit local conditions.', waterNeed: 'low', durationDaysMin: 90, durationDaysMax: 120, sowingWindow: 'Local season', inputLevel: 'low', costHeads: ['seed'], costRangePerAcreMin: 8000, costRangePerAcreMax: 10000, pestsToWatch: ['fall armyworm'], checkFieldAdvice: 'Scout the field.', risks: 'Rain may vary.' };
     const plan = { crops: Array.from({ length: 5 }, (_, i) => ({ ...crop, cropId: `crop${i}`, name: `Crop ${i}` })), recordedFinanceByCrop: { crop0: { income: 2500, expense: 900, count: 2 } }, caveats: 'Approximate.' };
@@ -78,6 +88,10 @@ describe('other screens render', () => {
     expect((h.match(/class="crop-plan-card"/g) || [])).toHaveLength(4); expect(h).toContain(tr('plan.costLabel')); expect(h).toContain('₹8,000–₹10,000'); expect(h).toContain('₹2,500'); expect(h).toContain(tr('plan.ownRecords')); expect(h).toContain(tr('plan.recordedExpense')); expect(h).toContain(tr('plan.recordedIncome'));
     const noCost = renderToString(<CropPlanCard plan={{ ...plan, crops: [{ ...crop, costRangePerAcreMin: null, costRangePerAcreMax: null }] }} summary="Options." tr={tr} lang="en" />);
     expect(noCost).toContain(tr('plan.costLabel')); expect(noCost).toContain(tr('plan.costUnavailable')); expect(noCost).toContain(tr('plan.yieldIncomeUnavailable'));
+  });
+  it('renders explicit unavailable estimates instead of empty expected-income claims', () => {
+    const h = renderToString(<CropPlanCard plan={{ crops: [], caveats: 'No verified district data.' }} summary={tr('plan.noOptionsSpoken')} tr={tr} lang="mr" />);
+    expect(h).toContain(tr('plan.noOptions')); expect(h).toContain(tr('plan.yieldIncomeUnavailable')); expect(h).toContain('No verified district data.'); expect(h).not.toContain('उत्पन्नाचा अंदाज येईल');
   });
   it('combines transaction type, period and crop filters while totals stay data-based', () => {
     const today = '2026-12-10';

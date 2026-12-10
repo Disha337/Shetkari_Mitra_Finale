@@ -57,5 +57,5 @@ export function matchAdvisories(question, entries = ADVISORIES) {
 
 export function isCropProblemQuestion(question) {
   const text = String(question || '').toLowerCase();
-  return /pest|disease|insect|worm|caterpillar|symptom|problem|अळी|कीड|किड|रोग|डाग|त्रास|कीट|रोग|समस्या/u.test(text);
+  return /pest|thrips|aphid|whitefly|disease|insect|worm|caterpillar|fungus|fungal|weed|symptom|problem|fungicide|herbicide|pesticide|insecticide|spray|ipm|registered|registration|label|अळी|कीड|किड|रोग|डाग|त्रास|कीटकनाशक|बुरशीनाशक|तणनाशक|फवार|नोंदण|लेबल|कीट|कीटनाशक|फफूंद|खरपतवार|छिड़काव|पंजीकृत|आईपीएम|समस्या|keet|keeda|kida|favar|aushadh|ipm/u.test(text);
 }

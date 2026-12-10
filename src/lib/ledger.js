@@ -12,7 +12,7 @@ export function createLedger(ls, key = KEY) {
     // v1 entries predate crop/category/confirmation fields; migrate in memory and persist safely on next write.
     return records.filter((r) => r && ['expense', 'income'].includes(r.type)).map((r) => ({ crop: 'other', category: 'other', confirmed: true, ...r }));
   };
-  const write = (a) => { if (!ok) { mem = a; return; } try { ls.setItem(key, JSON.stringify(a)); } catch { ok = false; mem = a; } };
+  const write = (a) => { if (!ok) { mem = a; return false; } try { ls.setItem(key, JSON.stringify(a)); return true; } catch { ok = false; mem = a; return false; } };
   return {
     list: read,
     add({ type, amount, note = '', date, crop = 'other', category = 'other', confirmed = true, sample = false }) {
@@ -23,6 +23,11 @@ export function createLedger(ls, key = KEY) {
       category = validCategory.has(category) ? category : 'other';
       const rec = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, type, amount: Math.round(n * 100) / 100, note: String(note).trim().slice(0, 80), date, crop, category, confirmed: !!confirmed, sample: !!sample, createdAt: Date.now() };
       write([...read(), rec]); return rec;
+    },
+    replaceAll(records) {
+      if (key === DEMO_LEDGER_KEY || !Array.isArray(records)) return false;
+      const replacement = records.map((r) => ({ ...r, id: String(r.id), amount: Math.round(Number(r.amount) * 100) / 100, confirmed: true, sample: false }));
+      return write(replacement);
     },
     update(id, patch = {}) {
       const records = read(); const index = records.findIndex((r) => r.id === id); if (index < 0) return false;

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { addDays, todayISO } from '../lib/dateUtils.js';
 import { listen, getSR, speech } from '../lib/speech.js';
 import { CROPS, ACTS, cropName, actName, ordLabel, dateText, filterByCrop } from '../lib/format.js';
@@ -84,12 +84,13 @@ export function selectTransactionRows(records = [], { period = 'month', crop = '
     .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
 }
 
-function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode }) {
+function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode, initialLedgerText, onInitialLedgerTextConsumed }) {
   const [type, setType] = useState('expense'); const [amount, setAmount] = useState(''); const [note, setNote] = useState(''); const [date, setDate] = useState(todayISO());
-  const [crop, setCrop] = useState('other'); const [category, setCategory] = useState('other'); const [pending, setPending] = useState(null); const [voiceText, setVoiceText] = useState('');
-  const [err, setErr] = useState(''); const [saving, setSaving] = useState(false); const [aiBusy, setAiBusy] = useState(false); const [retryable, setRetryable] = useState(false); const [del, setDel] = useState(null); const [period, setPeriod] = useState('month'); const [filterCrop, setFilterCrop] = useState(''); const [transactionType, setTransactionType] = useState('all'); const [captureOpen, setCaptureOpen] = useState(false); const [editId, setEditId] = useState(null); const [editForm, setEditForm] = useState(null);
+  const [crop, setCrop] = useState('other'); const [category, setCategory] = useState('other'); const [pending, setPending] = useState(null); const [voiceText, setVoiceText] = useState(initialLedgerText || '');
+  const [err, setErr] = useState(''); const [saving, setSaving] = useState(false); const [aiBusy, setAiBusy] = useState(false); const [retryable, setRetryable] = useState(false); const [del, setDel] = useState(null); const [period, setPeriod] = useState('month'); const [filterCrop, setFilterCrop] = useState(''); const [transactionType, setTransactionType] = useState('all'); const [captureOpen, setCaptureOpen] = useState(Boolean(initialLedgerText)); const [editId, setEditId] = useState(null); const [editForm, setEditForm] = useState(null);
   const [view, setView] = useState('summary'); const [transactionLimit, setTransactionLimit] = useState(10);
   const stop = useRef(null); const saveLock = useRef(false); const aiController = useRef(null);
+  useEffect(() => { if (!initialLedgerText) return; setCaptureOpen(true); setVoiceText(initialLedgerText); onInitialLedgerTextConsumed?.(); }, [initialLedgerText, onInitialLedgerTextConsumed]);
   const filtered = filterLedger(recs, { period, crop: filterCrop, today: todayISO() });
   const tot = totals(filtered); const rs = selectTransactionRows(recs, { period, crop: filterCrop, type: transactionType, today: todayISO() });
   const visibleTransactions = rs.slice(0, transactionLimit);
@@ -106,7 +107,7 @@ function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode }
   const extractText = async (raw) => {
     if (aiController.current || !raw.trim()) return;
     const p = parseLedgerText(raw, todayISO());
-    if (p?.amount && p?.crop) { prepare(p); return; }
+    if (p?.amount && p?.type) { prepare(p); return; }
     const controller = new AbortController(); aiController.current = controller; setAiBusy(true); setErr(''); setRetryable(false);
     let timedOut = false;
     try {
@@ -191,14 +192,14 @@ function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode }
   </>;
 }
 
-export function DiaryScreen({ entries, store, ledger, ledgerRecs, refresh, refreshLedger, tr, lang, tab, setTab, demoMode = false }) {
+export function DiaryScreen({ entries, store, ledger, ledgerRecs, refresh, refreshLedger, tr, lang, tab, setTab, demoMode = false, initialLedgerText = '', onInitialLedgerTextConsumed }) {
   const [crop, setCrop] = useState(''); const [date, setDate] = useState(''); const [query, setQuery] = useState(''); const [entryLimit, setEntryLimit] = useState(10);
   const list = [...filterByCrop(entries, crop)].filter((e) => (!date || e.date === date) && (!query || `${e.note || ''} ${e.activity} ${e.crop}`.toLowerCase().includes(query.toLowerCase()))).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
   return (<>
     <h2>📒 {tr('diary.title')}</h2>
     <div className="seg tabs" role="tablist"><button type="button" role="tab" aria-selected={tab === 'entries'} className={tab === 'entries' ? 'on' : ''} onClick={() => setTab('entries')}>{tr('diary.tabEntries')}</button><button type="button" role="tab" aria-selected={tab === 'ledger'} className={tab === 'ledger' ? 'on' : ''} onClick={() => setTab('ledger')}>{tr('diary.tabLedger')}</button></div>
     {demoMode && <p className="banner" role="status">{tr('demo.sampleData')}</p>}
-    {tab === 'ledger' ? <LedgerPanel ledger={ledger} recs={ledgerRecs} entries={entries} refresh={refreshLedger} tr={tr} lang={lang} demoMode={demoMode} /> : <>
+    {tab === 'ledger' ? <LedgerPanel ledger={ledger} recs={ledgerRecs} entries={entries} refresh={refreshLedger} tr={tr} lang={lang} demoMode={demoMode} initialLedgerText={initialLedgerText} onInitialLedgerTextConsumed={onInitialLedgerTextConsumed} /> : <>
       <DiaryCapture store={store} refresh={refresh} tr={tr} lang={lang} />
       <label className="fld">{tr('diary.search')}<select value={crop} onChange={(e) => setCrop(e.target.value)}><option value="">{tr('diary.all')}</option>{CROPS.map((c) => <option key={c} value={c}>{cropName(lang, c)}</option>)}</select></label>
       <label className="fld">{tr('diary.searchText')}<input value={query} onChange={(e) => setQuery(e.target.value)} /></label><label className="fld">{tr('diary.dateFilter')}<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>

@@ -18,13 +18,18 @@ export function createStore(ls, key = KEY) {
     }
     return a.map((e) => ({ note: '', ...e }));
   };
-  const write = (a) => { if (!ok) { mem = a; return; } try { ls.setItem(key, JSON.stringify(a)); } catch { ok = false; mem = a; } };
+  const write = (a) => { if (!ok) { mem = a; return false; } try { ls.setItem(key, JSON.stringify(a)); return true; } catch { ok = false; mem = a; return false; } };
   const mk = (e, sample = false, i = 0) => ({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     crop: e.crop, activity: e.activity, date: e.date, ordinal: e.ordinal ?? null, note: String(e.note || '').trim().slice(0, 160), sample, createdAt: Date.now() + i });
   return {
     get persistent() { return ok; },
     list: read,
     add(e) { const entry = { ...mk(e), sample: !!e.sample }; write([...read(), entry]); return entry; },
+    replaceAll(entries) {
+      if (key === DEMO_DIARY_KEY || !Array.isArray(entries)) return false;
+      const replacement = entries.map((e, i) => ({ ...mk(e, false, i), ...(typeof e.id === 'string' && e.id ? { id: e.id } : {}), sample: false, ...(Number.isFinite(e.createdAt) ? { createdAt: e.createdAt } : {}) }));
+      return write(replacement);
+    },
     clear() { write([]); },
     update(id, patch) { const a = read(); const i = a.findIndex((e) => e.id === id); if (i < 0) return null;
       const { crop = a[i].crop, activity = a[i].activity, date = a[i].date, note = a[i].note || '' } = patch; a[i] = { ...a[i], crop, activity, date, note: String(note).trim().slice(0, 160) }; write(a); return a[i]; },

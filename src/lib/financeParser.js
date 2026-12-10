@@ -78,3 +78,11 @@ export function parseLedgerText(text, today) {
   const missing = [...(!amount ? ['amount'] : []), ...(!crop ? ['crop'] : [])];
   return { type, amount, crop, category, date, dateFound, note: String(text).trim().slice(0, 120), sourceText: String(text).trim().slice(0, 300), confidence: amount ? (crop ? 0.9 : 0.65) : 0.45, missing };
 }
+
+const ENTRY_STATEMENT = /(?:खर्च\s*(?:झाले|झाला|केले|केला|पडले|पडला|हुए|हुआ|किया|किए)|मिळाले|मिळाली|विकून|विकले|बेचकर|मिले|प्राप्त\s*हुए|spent|paid|bought|received|sold|was\s+paid|was\s+spent|sale\s+income)/iu;
+const FINANCE_RECALL = /(?:कधी|केव्हा|शेवट|माझ्या\s*(?:वही|नोंद)|नोंद\s*(?:काय|कधी)|did\s+i|how\s+much\s+(?:did|have)\s+i|last\s+(?:expense|income|payment)|recorded\s+(?:expense|income))/iu;
+/** True only for an explicit, amount-bearing new transaction statement; never persists it. */
+export function isNewFinancialStatement(text, today) {
+  const parsed = parseLedgerText(text, today);
+  return Boolean(parsed?.type && parsed.amount > 0 && ENTRY_STATEMENT.test(String(text || '')) && !FINANCE_RECALL.test(String(text || '')));
+}

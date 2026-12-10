@@ -10,6 +10,7 @@ import { listen, getSR, speech } from './lib/speech.js';
 import { getLocation, fetchWeather, lookupPlace, weatherView, loadWeatherCache, saveWeatherCache } from './lib/weather.js';
 import { getWeatherWorkForecast } from './lib/weatherWork.js';
 import { buildAdvisorContext, buildPhotoContext } from './lib/advisorContext.js';
+import { createBackupPayload, restoreBackup } from './lib/backup.js';
 import { loadReminder, saveReminder, reminderDue, markShown, markOptOut } from './lib/reminder.js';
 import { t, loadLang, saveLang } from './i18n/index.js';
 import { LangSwitch, NavBar, AnswerCard, ReminderCard, SpeechBar } from './components/common.jsx';
@@ -55,6 +56,7 @@ export default function App() {
   const [phase, setPhase] = useState('idle'); const [text, setText] = useState(''); const [interim, setInterim] = useState('');
   const [answer, setAnswer] = useState(null); const [noteKey, setNoteKey] = useState(''); const [secs, setSecs] = useState(0);
   const [pending, setPending] = useState(null); const [saving, setSaving] = useState(false); const [voiceNote, setVoiceNote] = useState(false);
+  const [financeDraft, setFinanceDraft] = useState('');
   const stopRef = useRef(null); const alive = useRef(true); const awaiting = useRef(null); const voiceMode = useRef(false); const fails = useRef(0); const lastPrompt = useRef(''); const homeRequestId = useRef(0); const conversationRef = useRef([]);
   const timer = useRef(null); const inputRef = useRef(null); const voiceNoteDismissed = useRef(false);
   const supported = !!getSR();
@@ -76,14 +78,16 @@ export default function App() {
     clearInterval(timer.current); if (!alive.current || requestId !== homeRequestId.current) return;
     if (r.ignored) { setPhase('idle'); return; }
     setText(''); fails.current = 0;
-    const replyForHistory = r.source === 'plan' && r.reply?.crops ? tr('plan.spokenSummary', { crops: r.reply.crops.slice(0, 3).map((crop) => crop.name).join(', ') }) : typeof r.reply === 'string' ? (r.reply.startsWith('advisor.') ? tr(r.reply) : r.reply) : r.reply?.key ? tr(r.reply.key, { details: r.reply.details }) : '';
+    if (r.source === 'finance-entry') setFinanceDraft(r.transcript);
+    const replyForHistory = r.source === 'plan' && r.reply?.crops ? (r.reply.crops.length ? tr('plan.spokenSummary', { crops: r.reply.crops.slice(0, 3).map((crop) => crop.name).join(', ') }) : tr('plan.noOptionsSpoken')) : typeof r.reply === 'string' ? (r.reply.startsWith('advisor.') ? tr(r.reply) : r.reply) : r.reply?.key ? tr(r.reply.key, { details: r.reply.details }) : '';
     conversationRef.current = [...conversationRef.current, { role: 'farmer', text: String(raw).slice(0, 500) }, { role: 'assistant', text: replyForHistory.slice(0, 500) }].slice(-4);
     awaiting.current = r.awaiting || null;
     setPending(r.card?.pending ? { ...r.card.pending } : null);
     if (r.saved) { refresh(); setPending(null); }
     let ans;
     if (r.source === 'weather-ai') ans = { kind: 'ai', text: r.reply, weatherMeta: r.weatherMeta };
-    else if (r.source === 'plan') ans = { kind: 'plan', plan: r.reply, text: tr('plan.spokenSummary', { crops: r.reply.crops.slice(0, 3).map((crop) => crop.name).join(', ') }) };
+    else if (r.source === 'finance-entry') ans = { kind: 'finance-handoff', text: tr('ledger.homeFinancialHandoff') };
+    else if (r.source === 'plan') ans = { kind: 'plan', plan: r.reply, text: r.reply.crops.length ? tr('plan.spokenSummary', { crops: r.reply.crops.slice(0, 3).map((crop) => crop.name).join(', ') }) : tr('plan.noOptionsSpoken') };
     else if (r.source === 'ai-followup') ans = { kind: 'ai', text: r.reply };
     else if (r.source === 'advisor-confirm') ans = { kind: 'rule', text: typeof r.reply === 'string' ? tr(r.reply) : tr(r.reply.key, { details: r.reply.details }) };
     else if (r.source === 'weather-fallback') ans = { kind: 'rule', text: r.reply, note: tr('weatherWork.aiUnavailable'), weatherMeta: r.weatherMeta };
@@ -147,6 +151,19 @@ export default function App() {
   const exitDemo = () => { setDemoMode(false); setScreen('home'); };
   const resetDemo = () => { resetDemoData(demoStore, demoLedger); setDemoMode(false); setScreen('home'); };
   const resetAll = () => { realStore.clear(); realLedger.clear(); setDemoMode(false); setEntries([]); setLedgerRecs([]); setPending(null); setAnswer(null); flow.reset(); };
+  const exportRealBackup = () => {
+    try {
+      const blob = new Blob([JSON.stringify(createBackupPayload(realStore, realLedger), null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob); const link = document.createElement('a');
+      link.href = url; link.download = `shetkari-mitra-backup-${todayISO()}.json`; document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000); return true;
+    } catch { return false; }
+  };
+  const restoreRealBackup = (data) => {
+    const result = restoreBackup(data, { store: realStore, ledger: realLedger, confirmed: true });
+    if (result.ok && !demoMode) { setEntries(realStore.list()); setLedgerRecs(realLedger.list()); }
+    return result;
+  };
   const workingText = phase === 'ai' ? `${tr('ai.working')} ${tr('ai.elapsed', { n: secs })}` : null;
 
   return (<div className="app">
@@ -168,6 +185,7 @@ export default function App() {
         {voiceNote && <div className="banner" role="status">{tr('speech.noVoice')} <button type="button" className="linkbtn" onClick={() => { voiceNoteDismissed.current = true; setVoiceNote(false); }}>{tr('common.dismiss')}</button></div>}
         {speech.muted && <p className="small">{tr('speech.muted')}</p>}
         {answer?.kind === 'plan' ? <CropPlanCard plan={answer.plan} summary={answer.text} tr={tr} lang={lang} /> : <AnswerCard answer={answer} tr={tr} lang={lang} />}{answer?.kind === 'error' && <button type="button" className="b light" onClick={retryAI}>{tr('common.retry')}</button>}
+        {answer?.kind === 'finance-handoff' && <button type="button" className="b" onClick={() => { setDiaryTab('ledger'); setScreen('diary'); }}>{tr('ledger.continueInDiary')}</button>}
         {pending && <ConfirmCard pending={pending} ready={flow.mode === 'confirm'} saving={saving} tr={tr} lang={lang} onEdit={editPending} onSave={savePending} onCancel={cancelPending} />}
         <button type="button" className="b big photo" onClick={() => setScreen('photo')}><span>📷 {tr('home.photoBtn')}</span><small>{tr('home.photoSub')}</small></button>
         <button type="button" className="b big alt" onClick={() => go('diary')}>📒 {tr('home.diaryBtn')}</button>
@@ -176,9 +194,10 @@ export default function App() {
       </>}
       {screen === 'photo' && <PhotoScreen tr={tr} lang={lang} ai={ai} photoContext={buildPhotoContext({ today: todayISO(), weatherCache: loadWeatherCache(), entries: store.list() })} onBack={() => setScreen('home')} />}
       {screen === 'schemes' && <SchemesScreen tr={tr} lang={lang} onBack={() => setScreen('home')} />}
-      {screen === 'diary' && <DiaryScreen entries={entries} store={store} ledger={ledger} ledgerRecs={ledgerRecs} refresh={refresh} refreshLedger={refreshLedger} tr={tr} lang={lang} tab={diaryTab} setTab={setDiaryTab} demoMode={demoMode} />}
+      {screen === 'diary' && <DiaryScreen entries={entries} store={store} ledger={ledger} ledgerRecs={ledgerRecs} refresh={refresh} refreshLedger={refreshLedger} tr={tr} lang={lang} tab={diaryTab} setTab={setDiaryTab} demoMode={demoMode} initialLedgerText={financeDraft} onInitialLedgerTextConsumed={() => setFinanceDraft('')} />}
       {screen === 'weather' && <WeatherPanel view={wx} tr={tr} lang={lang} onRefresh={loadWeather} onManualSearch={loadWeather} />}
       {screen === 'settings' && <SettingsScreen tr={tr} lang={lang} setLang={setLang} onDemo={demo} onResetDemo={resetDemo} onExitDemo={exitDemo} demoMode={demoMode} onReset={resetAll} reminderOn={!rem.optOut}
+        onExportBackup={exportRealBackup} onRestoreBackup={restoreRealBackup}
         setReminderOn={(on) => { const st = { ...rem, optOut: !on }; setRem(st); saveReminder(st); }}
         onSample={(s) => { setText(s); setScreen('home'); setTimeout(() => inputRef.current?.focus(), 0); }} />}
     </main>

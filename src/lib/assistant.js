@@ -8,6 +8,7 @@ import { parse, parseConfirmation } from './parser.js';
 import { todayISO } from './dateUtils.js';
 import { detectWeatherWorkQuestion, fallbackWeatherWorkAnswer } from './weatherWork.js';
 import { detectCropPlanningQuestion, cropIdFromName } from './cropPlanning.js';
+import { isNewFinancialStatement } from './financeParser.js';
 function cropProtectionContext(context, parsed) {
   if (!context) return undefined;
   const crop = parsed.crop || cropIdFromName(parsed.text);
@@ -73,6 +74,7 @@ export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherFore
       busy = true;
       try {
         if (advisor) return await continueAdvisor(text, context, onAiStart);
+        if (isNewFinancialStatement(text, todayISO())) return { source: 'finance-entry', transcript: text };
         const planningIntent = detectCropPlanningQuestion(text);
         if (planningIntent) {
           const lang = getLang();

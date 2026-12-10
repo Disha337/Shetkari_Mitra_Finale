@@ -29,6 +29,19 @@ describe('no auto-submit and no double submit', () => {
   it('can submit again after the first finishes', async () => { const { a, handle } = mk(okAI()); await a.submit('हवामान सांगा'); await a.submit('हवामान सांगा'); expect(handle).toHaveBeenCalledTimes(2); });
 });
 describe('Gemini answers and failures', () => {
+  it.each([
+    'आज खतासाठी 25,000 रुपये खर्च झाले',
+    'कांदा विकून 25,000 रुपये मिळाले',
+    'आज खाद के लिए 25,000 रुपये खर्च हुए',
+    'प्याज बेचकर 25,000 रुपये मिले',
+    'I spent 25,000 rupees on fertilizer today',
+    'I received 25,000 rupees from selling onion',
+  ])('hands new financial statement to the editable Finance workflow without saving: %s', async (statement) => {
+    const ai = { ask: vi.fn(), plan: vi.fn() }; const { a, store, handle } = mk(ai);
+    const result = await a.submit(statement);
+    expect(result).toEqual({ source: 'finance-entry', transcript: statement });
+    expect(store.list()).toHaveLength(0); expect(handle).not.toHaveBeenCalled(); expect(ai.ask).not.toHaveBeenCalled(); expect(ai.plan).not.toHaveBeenCalled();
+  });
   it('routes detected crop planning to the plan method and returns structured cards', async () => {
     const ai = { plan: vi.fn(async () => ({ ok: true, crops: [{ cropId: 'maize', name: 'Maize' }], caveats: '', followUpQuestions: [] })) };
     const { a, handle } = mk(ai, 'en');

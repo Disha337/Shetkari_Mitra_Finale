@@ -1,6 +1,7 @@
 import { callGemini, failResponse, send, LANG_NAME, SAFETY_RULES } from './_gemini.js';
-import { cleanText, looksLikeDose, containsProductOrBrand, containsMixingAdvice, containsGuarantee, containsMoneyAmount } from '../src/lib/aiSafety.js';
+import { cleanText, looksLikeDose, containsProductOrBrand, containsMixingAdvice, containsSpraySchedule, containsGuarantee, containsMoneyAmount } from '../src/lib/aiSafety.js';
 import { matchAdvisories, isCropProblemQuestion } from '../src/data/advisories.js';
+import { BLOCKLIST, hasBlockedName } from '../src/data/blocklist.js';
 import { t } from '../src/i18n/index.js';
 export const TIMEOUT_MS = 60000;
 const SCHEMA = { type: 'object', additionalProperties: false, properties: { answer: { type: 'string' }, followUpQuestion: { type: 'string' } }, required: ['answer'] };
@@ -18,7 +19,9 @@ export function verifiedAdvicePhrases(answer, advisoryEntries = []) {
 export function validateAdvisorAnswer(answer, advisoryEntries = []) {
   const phrases = verifiedAdvicePhrases(answer, advisoryEntries); let unchecked = String(answer || '');
   for (const phrase of phrases) unchecked = unchecked.replaceAll(phrase, '');
-  if (looksLikeDose(unchecked) || containsProductOrBrand(unchecked) || containsMixingAdvice(answer) || containsGuarantee(answer) || containsMoneyAmount(answer)) return false;
+  const positiveRegistration = /(?:\b(?:is|are|this product is|it is)\s+(?:officially\s+)?(?:registered|approved|authorised|authorized)\b|\bregistered\s+for\s+(?:use\s+)?(?:on|in|against)\b|नोंदणीकृत\s+(?:आहे|आहेत)|नोंदणी\s+(?:मंजूर|मान्य)|पंजीकृत\s+(?:है|हैं)|पंजीकरण\s+मंजूर)/iu;
+  const verifiedRegistration = advisoryEntries.some((entry) => entry.verified === true && entry.registrationVerified === true && entry.source?.url && entry.source?.name && entry.source?.year);
+  if (looksLikeDose(unchecked) || containsProductOrBrand(unchecked) || containsMixingAdvice(answer) || containsSpraySchedule(answer) || containsGuarantee(answer) || containsMoneyAmount(answer) || hasBlockedName(answer, BLOCKLIST) || (positiveRegistration.test(answer) && !verifiedRegistration)) return false;
   const mentionsDose = looksLikeDose(answer);
   return !mentionsDose || phrases.length > 0;
 }
@@ -47,10 +50,10 @@ export default async function handler(req, res, deps = {}) {
   const rawAnswer = String(r.data.answer || '').trim();
   if (followUpQuestion && (rawAnswer || followUpQuestion.split(/\s+/u).length > 20 || (followUpQuestion.match(/[?？]/gu) || []).length > 1)) return send(res, 502, { ok: false, error: 'bad_response' });
   if (!followUpQuestion && !rawAnswer) return send(res, 502, { ok: false, error: 'empty' });
-  if (contextJson && !validateAdvisorAnswer(rawAnswer, matchedAdvisories)) return send(res, 502, { ok: false, error: 'unsafe_response' });
+  if (!validateAdvisorAnswer(rawAnswer, matchedAdvisories) || (followUpQuestion && !validateAdvisorAnswer(followUpQuestion, matchedAdvisories))) return send(res, 502, { ok: false, error: 'unsafe_response' });
   if (rawAnswer.split(/\s+/u).filter(Boolean).length > 180) return send(res, 502, { ok: false, error: 'too_long' });
   const verifiedPhrases = verifiedAdvicePhrases(rawAnswer, matchedAdvisories);
   let cleanable = rawAnswer; for (const phrase of verifiedPhrases) cleanable = cleanable.replaceAll(phrase, '');
   const answer = rawAnswer ? [cleanText(cleanable, lang).slice(0, 1800).trim(), verifiedPhrases.join(' '), t(lang, 'advisor.expertReminder')].filter(Boolean).join(' ') : '';
-  return send(res, 200, { ok: true, answer, ...(verifiedPhrases.length ? { verifiedActives: true } : {}), ...(followUpQuestion ? { followUpQuestion } : {}), ...(!followUpQuestion && contextJson && isCropProblemQuestion(text) ? { advisoryNote: t(lang, 'advisory.noVerifiedMedicine') } : {}), ...(!followUpQuestion && registrationQuestion ? { registrationNote: t(lang, 'advisory.registrationUnavailable') } : {}) });
+  return send(res, 200, { ok: true, answer, ...(verifiedPhrases.length ? { verifiedActives: true } : {}), ...(followUpQuestion ? { followUpQuestion } : {}), ...(!followUpQuestion && isCropProblemQuestion(text) ? { advisoryNote: t(lang, 'advisory.noVerifiedMedicine') } : {}), ...(!followUpQuestion && registrationQuestion ? { registrationNote: t(lang, 'advisory.registrationUnavailable') } : {}) });
 }

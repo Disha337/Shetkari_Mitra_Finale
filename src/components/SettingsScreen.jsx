@@ -1,9 +1,23 @@
 import React, { useState } from 'react';
 import { LANGS } from '../i18n/index.js';
 import { SpeechBar } from './common.jsx';
+import { parseBackupText } from '../lib/backup.js';
 
-export function SettingsScreen({ tr, lang, setLang, onSample, onDemo, onResetDemo, onExitDemo, demoMode = false, onReset, reminderOn, setReminderOn }) {
+export function SettingsScreen({ tr, lang, setLang, onSample, onDemo, onResetDemo, onExitDemo, demoMode = false, onReset, reminderOn, setReminderOn, onExportBackup, onRestoreBackup }) {
   const [msg, setMsg] = useState(''); const [ask, setAsk] = useState(false); const [askDemo, setAskDemo] = useState(false);
+  const [backupPreview, setBackupPreview] = useState(null); const [backupError, setBackupError] = useState('');
+  const readBackup = async (event) => {
+    const file = event.target.files?.[0]; event.target.value = '';
+    if (!file) return;
+    try { const parsed = parseBackupText(await file.text()); if (!parsed.ok) { setBackupPreview(null); setBackupError(tr('settings.backupInvalid')); return; } setBackupPreview(parsed.data); setBackupError(''); }
+    catch { setBackupPreview(null); setBackupError(tr('settings.backupInvalid')); }
+  };
+  const confirmRestore = () => {
+    if (!backupPreview) return;
+    const result = onRestoreBackup?.(backupPreview);
+    if (result?.ok) { setMsg(tr('settings.backupDone', result.restored)); setBackupPreview(null); setBackupError(''); }
+    else setBackupError(tr('settings.backupFailed'));
+  };
   return (<>
     <h2>⚙️ {tr('settings.title')}</h2>
     <section className="card"><h3>{tr('settings.language')}</h3>
@@ -19,6 +33,16 @@ export function SettingsScreen({ tr, lang, setLang, onSample, onDemo, onResetDem
       {ask ? <div><p>{tr('settings.resetAsk')}</p><div className="row"><button type="button" className="b no" onClick={() => { onReset(); setAsk(false); setMsg(tr('settings.resetDone')); }}>{tr('common.yes')}</button><button type="button" className="b light" onClick={() => setAsk(false)}>{tr('common.no')}</button></div></div>
         : <button type="button" className="b no" onClick={() => setAsk(true)}>{tr('settings.reset')}</button>}
       {msg && <p role="status">{msg}</p>}</section>
+    <section className="card" aria-label={tr('settings.backupTitle')}>
+      <h3>{tr('settings.backupTitle')}</h3><p className="small">{tr('settings.privacyStorage')}</p><p className="small">{tr('settings.backupHelp')}</p>
+      <div className="row"><button type="button" className="b light" onClick={() => { setBackupError(''); setMsg(onExportBackup?.() ? tr('settings.backupExported') : tr('settings.backupFailed')); }}>{tr('settings.backupExport')}</button>
+        <label className="b light filebtn">{tr('settings.backupImport')}<input type="file" accept="application/json,.json" onChange={readBackup} hidden /></label></div>
+      {backupError && <p className="err" role="alert">{backupError}</p>}
+      {backupPreview && <div className="card confirm" role="group" aria-label={tr('settings.backupConfirm')}>
+        <p>{tr('settings.backupReplaceAsk', { diary: backupPreview.diary.length, ledger: backupPreview.ledger.length })}</p>
+        <div className="row"><button type="button" className="b no" onClick={confirmRestore}>{tr('settings.backupConfirm')}</button><button type="button" className="b light" onClick={() => setBackupPreview(null)}>{tr('common.cancel')}</button></div>
+      </div>}
+    </section>
     <section className="card"><h3>{tr('settings.about')}</h3><p className="small">{tr('settings.aboutText')}</p></section>
   </>);
 }
