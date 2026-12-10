@@ -217,7 +217,7 @@ describe('/api/crop-photo', () => {
   it('safety: rejects doses in any field; prompt forbids doses, mixing and brands', async () => {
     const f = vi.fn(async () => gem({ ...PHOTO_OK, doNow: ['५ मिली प्रति लिटर फवारा', 'पाहणी करा'], expertReferral: 'Use 2% EC' })); const r = await run(photo, body(), f);
     expect(r.code).toBe(502); expect(r.body.error).toBe('unsafe_response'); expect(JSON.stringify(r.body)).not.toMatch(/५ मिली|2% EC/);
-    const request = JSON.parse(f.mock.calls[0][1].body); const prompt = `${request.system_instruction} ${request.input[0].text}`; expect(prompt).toMatch(/doses, quantities, dilution ratios, mixes/); expect(prompt).toMatch(/Never give brands, mixes, numeric doses/); expect(prompt).toMatch(/qualified expert confirmation/);
+    const request = JSON.parse(f.mock.calls[0][1].body); const prompt = `${request.system_instruction} ${request.input[0].text}`; expect(prompt).toMatch(/doses, quantities, dilution ratios, mixes/); expect(prompt).toMatch(/Never add products, brands, mixes, numeric doses/); expect(prompt).toMatch(/qualified expert confirmation/);
   });
   it('preserves bounded confidence, alternatives and confirmation questions', async () => {
     const uncertain = { ...PHOTO_OK, likelyCrop: 'cotton', cropConfidence: 0.95, problemConfidence: 0.35, otherPossibilities: [{ name: 'A', reason: 'B' }, { name: 'C', reason: 'D' }] };
@@ -231,8 +231,21 @@ describe('/api/crop-photo', () => {
     expect(r.body.result.verifiedAdvisory).toEqual({ actives: entry.actives, preHarvestInterval: entry.preHarvestInterval, safetyNotes: entry.safetyNotes, source: entry.source });
     expect(verifiedPhotoAdvisory('onion', 'onion thrips', [{ ...entry, verified: false }])).toBeUndefined();
     expect(verifiedPhotoAdvisory('maize', 'fall armyworm', [entry])).toBeUndefined();
+    expect(verifiedPhotoAdvisory('onion', 'onion thrips', [{ ...entry, actives: [] }])).toBeUndefined();
+    for (const badEntry of [{ ...entry, verified: false }, { ...entry, actives: [] }]) {
+      const withheld = await run(photo, body({ language: 'en' }), async () => gem({ ...PHOTO_OK, likelyCrop: 'onion', cropConfidence: 0.9, likelyProblem: 'onion thrips', problemConfidence: 0.91 }), { GEMINI_API_KEY: KEY }, { advisories: [badEntry] });
+      expect(withheld.body.result.verifiedAdvisory).toBeNull(); expect(JSON.stringify(withheld.body)).not.toContain('STORED-DOSE');
+    }
     const low = await run(photo, body(), async () => gem({ ...PHOTO_OK, likelyCrop: 'onion', cropConfidence: 0.9, likelyProblem: 'onion thrips', problemConfidence: 0.4 }), { GEMINI_API_KEY: KEY }, { advisories: [entry] });
     expect(low.body.result.verifiedAdvisory).toBeNull();
+  });
+  it('gives Gemini only verified advisory entries explicitly matching the farmer note', async () => {
+    const match = { crop: 'onion', problem: 'onion thrips', verified: true, actives: [{ name: 'Generic active', dose: 'stored-dose', doseUnit: 'unit' }], preHarvestInterval: 'stored interval', safetyNotes: ['stored note'], source: { name: 'source', year: 2026 } };
+    const other = { ...match, crop: 'maize', problem: 'fall armyworm', actives: [{ name: 'Other active', dose: 'other-dose', doseUnit: 'unit' }] };
+    const unverified = { ...match, verified: false, actives: [{ name: 'Unverified active', dose: 'bad-dose', doseUnit: 'unit' }] };
+    const f = vi.fn(async () => gem(PHOTO_OK)); await run(photo, body({ note: 'Onion thrips are visible.' }), f, { GEMINI_API_KEY: KEY }, { advisories: [match, other, unverified] });
+    const prompt = JSON.parse(f.mock.calls[0][1].body).input[0].text;
+    expect(prompt).toContain('Generic active'); expect(prompt).not.toContain('Other active'); expect(prompt).not.toContain('Unverified active'); expect(prompt).toContain('leave numeric dose details to the server-rendered stored entry');
   });
   it('passes only bounded provided diary and cached-weather context without fetching it', async () => {
     const context = { today: '2026-12-10', recentActivitiesByCrop: { onion: [{ activity: 'spray', date: '2026-12-09' }] }, weather: { location: 'Baramati', savedMinutesAgo: 18, temperatureC: 24, rainChancePercent: 20, windKmh: 9 } };
@@ -253,9 +266,17 @@ describe('/api/crop-photo', () => {
     expect(validatePhotoSafety(clear, { advisories: [entry], blockedNames: ['imidacloprid'] })).toBe(false);
   });
   it('not-a-plant photo is passed through; failures give safe errors; 60 s timeout is configured', async () => {
-    expect((await run(photo, body(), async () => gem({ ...PHOTO_OK, notAPlantPhoto: true, visibleEvidence: '' }))).body.result.notAPlantPhoto).toBe(true);
+    const nonPlant = { ...PHOTO_OK, notAPlantPhoto: true, likelyCrop: '', cropConfidence: 0, likelyProblem: '', problemConfidence: 0, otherPossibilities: [], visibleEvidence: '', whyItHappened: [], doNow: [], prevention: [], monitor: [], questionsToConfirm: [] };
+    expect((await run(photo, body(), async () => gem(nonPlant))).body.result.notAPlantPhoto).toBe(true);
+    expect((await run(photo, body(), async () => gem({ ...nonPlant, likelyCrop: 'cotton' }))).body.error).toBe('bad_response');
     expect((await run(photo, body(), async () => ({ ok: false, status: 503, json: async () => ({}) }))).body.error).toBe('overloaded');
     expect((await import('../../api/crop-photo.js')).TIMEOUT_MS).toBe(90000); expect((await import('../../api/parse.js')).TIMEOUT_MS).toBe(60000);
+  });
+  it('keeps the photo fallback-model retry but does not retry quota failures', async () => {
+    const fallback = vi.fn().mockResolvedValueOnce({ ok: false, status: 503 }).mockResolvedValueOnce(gem(PHOTO_OK));
+    expect((await run(photo, body(), fallback, { GEMINI_API_KEY: KEY, GEMINI_MODEL: 'primary', GEMINI_FALLBACK_MODEL: 'backup' })).code).toBe(200);
+    expect(fallback).toHaveBeenCalledTimes(2); expect(JSON.parse(fallback.mock.calls[1][1].body).model).toBe('backup');
+    const quota = vi.fn(async () => ({ ok: false, status: 429 })); expect((await run(photo, body(), quota)).body.error).toBe('rate_limit'); expect(quota).toHaveBeenCalledTimes(1);
   });
 });
 describe('safety filter / helpers', () => {

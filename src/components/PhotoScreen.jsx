@@ -14,12 +14,12 @@ function Section({ title, items, text }) {
 export function PhotoResultCard({ result, tr, lang }) {
   if (!result) return null;
   const uncertain = result.cropConfidence < 0.7 || result.problemConfidence < 0.7;
-  const finding = (value) => `${uncertain ? `${tr('photo.possibleLabel')} · ` : ''}${value || tr('photo.unknown')}`;
+  const finding = (value, confidence) => `${confidence < 0.7 ? `${tr('photo.possibleLabel')} · ` : ''}${value || tr('photo.unknown')}`;
   return <section className="card answer ai" aria-live="polite">
     <div className="tag ai">{tr('ai.label')}</div>
     {result.notAPlantPhoto ? <p className="atext">{tr('photo.notPlant')}</p> : <>
-      <article className="photo-part"><h3>{tr('photo.cardCrop')}</h3><p>{finding(result.likelyCrop)} · {Math.round((result.cropConfidence || 0) * 100)}%</p></article>
-      <article className="photo-part"><h3>{tr('photo.cardProblem')}</h3><p>{finding(result.likelyProblem)} · {Math.round((result.problemConfidence || 0) * 100)}%</p>
+      <article className="photo-part"><h3>{tr('photo.cardCrop')}</h3><p>{finding(result.likelyCrop, result.cropConfidence)} · {Math.round((result.cropConfidence || 0) * 100)}%</p></article>
+      <article className="photo-part"><h3>{tr('photo.cardProblem')}</h3><p>{finding(result.likelyProblem, result.problemConfidence)} · {Math.round((result.problemConfidence || 0) * 100)}%</p>
         {uncertain && <><Section title={tr('photo.alternatives')} items={(result.otherPossibilities || []).map((p) => `${p.name}: ${p.reason}`)} /><Section title={tr('photo.questions')} items={result.questionsToConfirm} /></>}
       </article>
       <article className="photo-part"><h3>{tr('photo.cardWhy')}</h3><Section title={tr('photo.visible')} text={result.visibleEvidence} /><Section title={tr('photo.whyCauses')} items={result.whyItHappened} /></article>
