@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseLedgerText, parseLocalAmount } from '../lib/financeParser.js';
+import { parseLedgerText, parseLocalAmount, computeIncomeTotal } from '../lib/financeParser.js';
 
 const TODAY = '2026-12-09';
 describe('local financial extraction (no network)', () => {
@@ -42,6 +42,12 @@ describe('local financial extraction (no network)', () => {
     expect(parseLedgerText('आज कांद्याची 10 क्विंटल विक्री 3,000 रुपये प्रति क्विंटल दराने झाली', TODAY)).toMatchObject({ type: 'income', amount: 30000, quantity: 10, unit: 'quintal', pricePerUnit: 3000, amountMismatch: false });
     expect(parseLedgerText('आज कांद्याची 10 क्विंटल विक्री 3,000 रुपये प्रति क्विंटल दराने झाली, एकूण 35,000 रुपये', TODAY)).toMatchObject({ amount: 30000, amountMismatch: true, statedAmount: 35000 });
     expect(parseLedgerText('आज कांदा विकून पैसे मिळाले', TODAY)).toMatchObject({ amount: null, missing: ['amount'] });
+  });
+  it('calculates manual or structured income only when a total or both unit inputs exist', () => {
+    expect(computeIncomeTotal(null, 10, 'quintal', 3000)).toBe(30000);
+    expect(computeIncomeTotal(25000, 10, 'quintal', 3000)).toBe(25000);
+    expect(computeIncomeTotal(null, 10, '', 3000)).toBeNull();
+    expect(computeIncomeTotal(null, -1, 'kg', 250)).toBeNull();
   });
   it('does not save financial text without an amount and handles missing date as unspoken', () => {
     expect(parseLedgerText('खतासाठी खर्च झाला', TODAY)).toMatchObject({ amount: null, missing: ['amount', 'crop'], date: TODAY, dateFound: false });

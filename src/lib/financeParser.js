@@ -26,6 +26,15 @@ const CATEGORIES = {
 };
 const contains = (s, words) => words.some((w) => s.includes(w));
 
+/** Keep sale arithmetic in application code; require both explicit numeric inputs if no total exists. */
+export function computeIncomeTotal(amount, quantity, unit, pricePerUnit) {
+  const explicit = Number(amount);
+  if (Number.isFinite(explicit) && explicit > 0) return Math.round(explicit * 100) / 100;
+  const q = Number(quantity); const price = Number(pricePerUnit);
+  if (!(Number.isFinite(q) && q > 0 && typeof unit === 'string' && unit.length > 0 && Number.isFinite(price) && price > 0)) return null;
+  return Math.round(q * price * 100) / 100;
+}
+
 const SALE_UNITS = [
   ['क्विंटल', 'quintal'], ['किलो', 'kg'], ['किलोग्रॅम', 'kg'], ['किलोग्राम', 'kg'], ['kg', 'kg'],
   ['टन', 'tonne'], ['tonnes', 'tonne'], ['ton', 'tonne'], ['गोणी', 'bag'], ['बॅग', 'bag'], ['bags', 'bag'], ['bag', 'bag'],
@@ -40,7 +49,7 @@ function saleDetails(text) {
     if (!priceMatch) continue;
     const quantity = Number(qtyMatch[1]); const pricePerUnit = Number(priceMatch[1].replaceAll(',', ''));
     if (!(quantity > 0 && pricePerUnit > 0)) continue;
-    const amount = Math.round(quantity * pricePerUnit * 100) / 100;
+    const amount = computeIncomeTotal(null, quantity, unit, pricePerUnit);
     const explicitTotalMatch = s.match(/(?:एकूण|कुल|total)\s*(\d[\d,]*(?:\.\d+)?)\s*(?:रुपये?|रु|rs|inr)/u);
     const explicitTotal = explicitTotalMatch ? Number(explicitTotalMatch[1].replaceAll(',', '')) : null;
     return { quantity, unit, pricePerUnit, amount, amountMismatch: explicitTotal !== null && Math.round(explicitTotal * 100) !== Math.round(amount * 100), statedAmount: explicitTotal };

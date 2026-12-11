@@ -3,7 +3,7 @@ import { addDays, todayISO } from '../lib/dateUtils.js';
 import { listen, getSR, speech } from '../lib/speech.js';
 import { CROPS, ACTS, cropName, actName, ordLabel, dateText, filterByCrop } from '../lib/format.js';
 import { parse } from '../lib/parser.js';
-import { parseLedgerText, parseLocalAmount } from '../lib/financeParser.js';
+import { parseLedgerText, parseLocalAmount, computeIncomeTotal } from '../lib/financeParser.js';
 import { totals } from '../lib/ledger.js';
 import { filterLedger, cropBreakdown, topCropRows, ledgerObservations } from '../lib/ledgerSummary.js';
 
@@ -124,7 +124,8 @@ function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode, 
       const ruleDate = p?.dateFound ? p.date : null;
       const dateFound = Boolean(ruleDate || ai.date_offset_days !== null);
       const date = ruleDate || (ai.date_offset_days !== null ? addDays(todayISO(), ai.date_offset_days) : todayISO());
-      prepare({ ...(p || {}), type: p?.type || ai.kind, amount: p?.amount ?? ai.amount_inr ?? '', crop: p?.crop || ai.crop || '', category: p?.category && p.category !== 'other' ? p.category : (ai.category || p?.category || 'other'), quantity: p?.quantity ?? ai.quantity ?? '', unit: p?.unit ?? ai.unit ?? '', pricePerUnit: p?.pricePerUnit ?? ai.price_per_unit_inr ?? '', date, dateFound, note: String(raw).trim().slice(0, 120), sourceText: String(raw).trim().slice(0, 300), confidence: ai.confidence });
+      const saleQuantity = p?.quantity ?? ai.quantity ?? ''; const saleUnit = p?.unit ?? ai.unit ?? ''; const salePrice = p?.pricePerUnit ?? ai.price_per_unit_inr ?? '';
+      prepare({ ...(p || {}), type: p?.type || ai.kind, amount: computeIncomeTotal(p?.amount ?? ai.amount_inr, saleQuantity, saleUnit, salePrice) ?? '', crop: p?.crop || ai.crop || '', category: p?.category && p.category !== 'other' ? p.category : (ai.category || p?.category || 'other'), quantity: saleQuantity, unit: saleUnit, pricePerUnit: salePrice, date, dateFound, note: String(raw).trim().slice(0, 120), sourceText: String(raw).trim().slice(0, 300), confidence: ai.confidence });
     } catch (e) { if (timedOut) { setRetryable(true); if (p) prepare(p); setErr(tr('ledger.aiFailed')); } else if (e?.name !== 'AbortError') { setRetryable(true); if (p) prepare(p); setErr(tr('ledger.aiFailed')); } }
     finally { if (aiController.current === controller) { aiController.current = null; setAiBusy(false); } }
   };
@@ -194,7 +195,7 @@ function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode, 
       <label className="fld">{tr('ledger.crop')}<select value={crop} onChange={(e) => setCrop(e.target.value)}>{LEDGER_CROPS.map((c) => <option key={c} value={c}>{trCrop(c)}</option>)}</select></label>
       <label className="fld">{tr('ledger.category')}<select value={category} onChange={(e) => setCategory(e.target.value)}>{(type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map((c) => <option key={c} value={c}>{tr(`ledger.category.${c}`)}</option>)}</select></label>
       <label className="fld">{tr('ledger.note')}<input value={note} maxLength={120} onChange={(e) => setNote(e.target.value)} /></label><label className="fld">{tr('ledger.date')}<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
-      <button type="button" className="b" disabled={!amount || !date} onClick={() => prepare({ type, amount: amountValue(amount), crop, category, note, date, ...(type === 'income' ? { quantity, unit, pricePerUnit } : {}) })}>{tr('ledger.review')}</button>
+      <button type="button" className="b" disabled={!date || !((type === 'income' ? computeIncomeTotal(amountValue(amount), quantity, unit, pricePerUnit) : amountValue(amount)) > 0)} onClick={() => prepare({ type, amount: type === 'income' ? computeIncomeTotal(amountValue(amount), quantity, unit, pricePerUnit) : amountValue(amount), crop, category, note, date, ...(type === 'income' ? { quantity, unit, pricePerUnit } : {}) })}>{tr('ledger.review')}</button>
     </details>
     {pending && <section className="card confirm"><h3>{tr('ledger.confirmTitle')}</h3>
       <label className="fld">{tr('ledger.type')}<select value={pending.type} onChange={(e) => setPending({ ...pending, type: e.target.value, category: 'other' })}><option value="expense">{tr('ledger.expense')}</option><option value="income">{tr('ledger.income')}</option></select></label>
