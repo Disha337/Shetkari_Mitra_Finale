@@ -61,7 +61,12 @@ describe('ledger summary filters and crop totals', () => {
     });
   });
   it('returns empty observations for an empty ledger without invented totals', () => {
-    expect(ledgerObservations([], ['cotton'])).toEqual({ hasRecords: false, highestExpenseCrop: null, largestCategory: null, recordedLossCrops: [], expenseWithoutIncomeCrops: [], noRecordsCrops: [{ crop: 'cotton', label: 'cotton' }] });
+    expect(ledgerObservations([], ['cotton'])).toEqual({ hasRecords: false, highestExpenseCrop: null, largestCategory: null, recordedLossCrops: [], expenseWithoutIncomeCrops: [], noRecordsCrops: [{ crop: 'cotton', label: 'cotton' }], remainingNoRecordCropCount: 0 });
+  });
+  it('caps unrecorded crop names at three and reports the remainder count', () => {
+    const result = ledgerObservations([], ['onion', 'cotton', 'maize', 'wheat', 'jowar', 'soybean'], { onion: 'Onion', cotton: 'Cotton', maize: 'Maize', wheat: 'Wheat', jowar: 'Jowar', soybean: 'Soybean' });
+    expect(result.noRecordsCrops).toEqual([{ crop: 'onion', label: 'Onion' }, { crop: 'cotton', label: 'Cotton' }, { crop: 'maize', label: 'Maize' }]);
+    expect(result.remainingNoRecordCropCount).toBe(3);
   });
   it('shows five highest crops by selected amount, expands to all, and leaves complete totals intact', () => {
     const crops = Array.from({ length: 7 }, (_, index) => ({ crop: `crop-${index}`, expenseTotal: (index + 1) * 100, incomeTotal: (7 - index) * 50 }));

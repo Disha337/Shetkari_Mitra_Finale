@@ -97,12 +97,13 @@ export function ledgerObservations(records = [], cropIds = [], cropLabels = {}, 
   const topCategory = largestExpenseCategory(saved); const allExpense = expenses.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
   const labelCrop = (id) => cropLabels[id] || id;
   const configuredCrops = [...new Set(cropIds.map((c) => typeof c === 'string' ? c : c.id))];
+  const noRecordsCrops = configuredCrops.filter((crop) => !byCrop.has(crop)).map((crop) => ({ crop, label: labelCrop(crop) }));
   return {
     hasRecords: saved.length > 0,
     highestExpenseCrop: highest ? { crop: highest[0], label: labelCrop(highest[0]), amount: highest[1].expense } : null,
     largestCategory: topCategory && allExpense > 0 ? { category: topCategory[0], label: categoryLabels[topCategory[0]] || topCategory[0], amount: topCategory[1], share: Math.round((topCategory[1] / allExpense) * 100) } : null,
     recordedLossCrops: [...byCrop.entries()].filter(([, sums]) => sums.expense > sums.income).map(([crop]) => ({ crop, label: labelCrop(crop) })),
     expenseWithoutIncomeCrops: [...byCrop.entries()].filter(([, sums]) => sums.expense > 0 && sums.income === 0).map(([crop]) => ({ crop, label: labelCrop(crop) })),
-    noRecordsCrops: configuredCrops.filter((crop) => !byCrop.has(crop)).map((crop) => ({ crop, label: labelCrop(crop) })),
+    noRecordsCrops: noRecordsCrops.slice(0, 3), remainingNoRecordCropCount: Math.max(0, noRecordsCrops.length - 3),
   };
 }

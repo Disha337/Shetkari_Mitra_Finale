@@ -185,7 +185,7 @@ function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode, 
       {observations.largestCategory && <p>{tr('ledger.noteCategoryShare', { category: observations.largestCategory.label, amount: inr(observations.largestCategory.amount), share: observations.largestCategory.share })}</p>}
       {!!observations.recordedLossCrops.length && <p>{tr('ledger.noteRecordedLoss', { crops: observations.recordedLossCrops.map((c) => c.label).join(', ') })}</p>}
       {!!observations.expenseWithoutIncomeCrops.length && <p>{tr('ledger.noteNoIncome', { crops: observations.expenseWithoutIncomeCrops.map((c) => c.label).join(', ') })}</p>}
-      {!!observations.noRecordsCrops.length && <p>{tr('ledger.noteNoRecords', { crops: observations.noRecordsCrops.map((c) => c.label).join(', ') })}</p>}
+      {!!observations.noRecordsCrops.length && <p>{tr('ledger.noteNoRecords', { crops: observations.noRecordsCrops.map((c) => c.label).join(', ') })}{observations.remainingNoRecordCropCount > 0 && ` ${tr('ledger.noteNoRecordsMore', { n: observations.remainingNoRecordCropCount })}`}</p>}
       <p>{tr('ledger.considerRecording')}</p>
     </>}</div></section>
     <details className="card manual-details"><summary>{tr('ledger.manualEntry')}</summary><div className="seg" role="group">{['expense', 'income'].map((k) => <button key={k} type="button" aria-pressed={type === k} className={type === k ? 'on' : ''} onClick={() => { setType(k); setCategory('other'); }}>{tr(`ledger.${k}`)}</button>)}</div>
@@ -224,8 +224,10 @@ export function DiaryScreen({ entries, store, ledger, ledgerRecs, refresh, refre
     {demoMode && <p className="banner" role="status">{tr('demo.sampleData')}</p>}
     {tab === 'ledger' ? <LedgerPanel ledger={ledger} recs={ledgerRecs} entries={entries} refresh={refreshLedger} tr={tr} lang={lang} demoMode={demoMode} initialLedgerText={initialLedgerText} onInitialLedgerTextConsumed={onInitialLedgerTextConsumed} /> : <>
       <DiaryCapture store={store} refresh={refresh} tr={tr} lang={lang} />
-      <label className="fld">{tr('diary.search')}<select value={crop} onChange={(e) => setCrop(e.target.value)}><option value="">{tr('diary.all')}</option>{CROPS.map((c) => <option key={c} value={c}>{cropName(lang, c)}</option>)}</select></label>
-      <label className="fld">{tr('diary.searchText')}<input value={query} onChange={(e) => setQuery(e.target.value)} /></label><label className="fld">{tr('diary.dateFilter')}<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+      <details className="card diary-filters"><summary>{tr('diary.filters')}</summary>
+        <label className="fld">{tr('diary.search')}<select value={crop} onChange={(e) => setCrop(e.target.value)}><option value="">{tr('diary.all')}</option>{CROPS.map((c) => <option key={c} value={c}>{cropName(lang, c)}</option>)}</select></label>
+        <label className="fld">{tr('diary.searchText')}<input value={query} onChange={(e) => setQuery(e.target.value)} /></label><label className="fld">{tr('diary.dateFilter')}<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+      </details>
       <section className="card">{!entries.length ? <p>{tr('diary.empty')}</p> : !list.length ? <p>{tr('diary.noMatch')}</p> : <>{list.slice(0, entryLimit).map((e) => <EntryRow key={e.id + e.crop + e.activity + e.date} e={e} tr={tr} lang={lang} store={store} refresh={refresh} />)}{list.length > 10 && <div className="row list-paging">{entryLimit < list.length && <button type="button" className="b light" onClick={() => setEntryLimit((n) => n + 10)}>{tr('diary.showMore')}</button>}{entryLimit > 10 && <button type="button" className="b light" onClick={() => setEntryLimit(10)}>{tr('diary.showLess')}</button>}</div>}</>}</section>
     </>}
   </>);

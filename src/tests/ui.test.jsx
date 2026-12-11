@@ -65,7 +65,7 @@ describe('other screens render', () => {
   it('diary has the second tab and the ledger/Khata sits behind it', () => {
     const store = createStore({ getItem: () => null, setItem() {}, removeItem() {} }); const ledger = createLedger({ getItem: () => null, setItem() {}, removeItem() {} });
     const p = { entries: [], store, ledger, ledgerRecs: [{ id: '1', type: 'income', amount: 500, date: '2026-12-01', createdAt: 1 }], refresh: noop, refreshLedger: noop, tr, lang: 'mr', setTab: noop };
-    const a = renderToString(<DiaryScreen {...p} tab="entries" />); expect(a).toContain(tr('diary.tabLedger')); expect(a).not.toContain(tr('ledger.khata'));
+    const a = renderToString(<DiaryScreen {...p} tab="entries" />); expect(a).toContain(tr('diary.tabLedger')); expect(a).not.toContain(tr('ledger.khata')); expect(a).toContain('<details class="card diary-filters">'); expect(a).toContain(tr('diary.filters'));
     const b = renderToString(<DiaryScreen {...p} tab="ledger" />); expect(b).toContain(tr('ledger.khata')); expect(b).toContain('₹500');
   });
   it('finance screen shows recorded crop comparisons, chart text alternatives, and a collapsed manual form', () => {
