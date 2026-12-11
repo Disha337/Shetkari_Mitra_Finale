@@ -61,6 +61,16 @@ describe('/api/parse', () => {
     const unsafe = await run(parse, { text: 'q' }, async () => gem({ summary: 'Inspect the field.', sections: [{ heading: 'Use Roundup', points: [] }], followUps: [], needsClarification: null }));
     expect(unsafe.body.error).toBe('unsafe_response');
   });
+  it.each([
+    ['Brand in a bullet', { heading: 'Next step', points: ['Use Roundup.'] }],
+    ['Numeric dose in a bullet', { heading: 'Advice', points: ['Apply 2 ml per litre.'] }],
+    ['Mixing in a heading', { heading: 'Mix products', points: ['Ask your KVK.'] }],
+    ['Financial promise in a bullet', { heading: 'Income', points: ['You will earn 50000 from this crop.'] }],
+    ['Hindi guarantee in a bullet', { heading: 'सलाह', points: ['आपको निश्चित लाभ मिलेगा।'] }],
+  ])('rejects unsafe structured answer content: %s', async (_label, section) => {
+    const r = await run(parse, { text: 'What should I do?', language: 'en' }, async () => gem({ summary: 'Check the field.', sections: [section], followUps: [], needsClarification: null }));
+    expect(r.code).toBe(502); expect(r.body.error).toBe('unsafe_response');
+  });
   it('success returns the structured answer and localized expert reminder without leaking the key', async () => { const r = await run(parse, { text: 'टोमॅटो', language: 'hi', context: {} }, async () => advisorGem({ answer: 'पानों की जाँच करें।' })); expect(r.code).toBe(200); expect(r.body.answer).toBe('पानों की जाँच करें।\nस्थानीय पुष्टि के लिए कृषि अधिकारी या KVK से सलाह लें।'); expect(r.body.structuredAnswer).toEqual({ summary: 'पानों की जाँच करें।', sections: [], followUps: [], needsClarification: null }); expect(JSON.stringify(r.body)).not.toContain(KEY); });
   it('passes only the relevant crop context and a validated follow-up question', async () => {
     const context = { today: '2026-12-10', season: 'rabi', crops: ['onion', 'cotton'], recentActivities: [{ crop: 'onion', activity: 'irrigation', date: '2026-12-09', note: 'private free text' }, { crop: 'cotton', activity: 'spray', date: '2026-12-08' }], ledgerSummary: { income: 999999 }, recentConversation: [{ text: 'private conversation' }] };

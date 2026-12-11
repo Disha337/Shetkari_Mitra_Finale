@@ -22,6 +22,7 @@ const MIXING = /\b(?:mix|mixture|tank.?mix|tank\s+mix|combine|blend|cocktail|म
 const SPRAY_SCHEDULE = /(?:\b(?:spray|spraying|application|apply|repeat|reapply)\b.{0,100}\b(?:once|twice|daily|weekly|every\s+\d+|after\s+\d+|\d+\s*(?:days?|weeks?|times)|interval)\b)|(?:फवारणी.{0,100}(?:दिवस|आठवडा|वेळा|पुन्हा|दर|दिवसांनी|आठवड्यांनी)|छिड़काव.{0,100}(?:दिन|हफ़्त|बार|दोहर|अंतराल|दिनों बाद|सप्ताह बाद)|(?:हर|प्रति)\s*[0-9०-९]+\s*(?:दिन|दिवस|हफ्त|आठवड|सप्ताह))/iu;
 const GUARANTEE = /\b(?:guarantee|guaranteed|assured|sure profit)\b|निश्चित\s*नफा|पक्का\s*फायदा|गारंटी|निश्चित\s*लाभ|गारंटीड|खात्रीशीर\s*नफा|हमीचा\s*नफा/iu;
 const MONEY = /₹|\b(?:inr|rs\.?|rupees?)\b|रु\.?|रुप(?:ये|ए)/iu;
+const FINANCIAL_PROMISE = /\b(?:you|farmer|आप|तुम्हें|तुम्हाला).{0,45}(?:earn|make|कमाएँ|कमाएंगे|मिलेगा|मिलेगी|मिळेल|मिळणार).{0,35}[0-9०-९]|\b(?:will|can)\s+(?:get|fetch|earn|make).{0,50}\b(?:price|profit|income|yield|revenue)\b|(?:निश्चित|पक्का|गारंटी|हमीचा|खात्रीशीर).{0,35}(?:उत्पन्न|नफा|लाभ|उपज|भाव)/iu;
 export function containsUnverifiedProductAdvice(s) { return PRODUCT_OR_ACTIVE.test(String(s || '')) || MIXING.test(String(s || '')); }
 export function containsProductOrBrand(s) {
   const text = String(s || '');
@@ -32,6 +33,7 @@ export function containsMixingAdvice(s) { return MIXING.test(String(s || '')); }
 export function containsSpraySchedule(s) { return SPRAY_SCHEDULE.test(String(s || '')); }
 export function containsGuarantee(s) { return GUARANTEE.test(String(s || '')); }
 export function containsMoneyAmount(s) { return MONEY.test(String(s || '')); }
+export function containsFinancialPromise(s) { return FINANCIAL_PROMISE.test(String(s || '')); }
 export function cleanText(s, lang = 'mr') {
   const t = String(s ?? '');
   return looksLikeDose(t) ? (NOTE[lang] || NOTE.mr) : t;

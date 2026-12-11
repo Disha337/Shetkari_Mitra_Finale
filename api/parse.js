@@ -1,5 +1,5 @@
 import { callGemini, failResponse, send, LANG_NAME, SAFETY_RULES } from './_gemini.js';
-import { cleanText, looksLikeDose, containsProductOrBrand, containsMixingAdvice, containsSpraySchedule, containsGuarantee, containsMoneyAmount } from '../src/lib/aiSafety.js';
+import { cleanText, looksLikeDose, containsProductOrBrand, containsMixingAdvice, containsSpraySchedule, containsGuarantee, containsMoneyAmount, containsFinancialPromise } from '../src/lib/aiSafety.js';
 import { matchAdvisories, isCropProblemQuestion } from '../src/data/advisories.js';
 import { BLOCKLIST, hasBlockedName } from '../src/data/blocklist.js';
 import { t } from '../src/i18n/index.js';
@@ -19,7 +19,7 @@ export function verifiedAdvicePhrases(answer, advisoryEntries = []) {
 export function validateAdvisorAnswer(answer, advisoryEntries = []) {
   const unchecked = String(answer || '');
   const positiveRegistration = /(?:\b(?:is|are|this product is|it is)\s+(?:officially\s+)?(?:registered|approved|authorised|authorized)\b|\bregistered\s+for\s+(?:use\s+)?(?:on|in|against)\b|नोंदणीकृत\s+(?:आहे|आहेत)|नोंदणी\s+(?:मंजूर|मान्य)|पंजीकृत\s+(?:है|हैं)|पंजीकरण\s+मंजूर)/iu;
-  if (looksLikeDose(unchecked) || containsProductOrBrand(unchecked) || containsMixingAdvice(answer) || containsSpraySchedule(answer) || containsGuarantee(answer) || containsMoneyAmount(answer) || hasBlockedName(answer, BLOCKLIST) || positiveRegistration.test(answer)) return false;
+  if (looksLikeDose(unchecked) || containsProductOrBrand(unchecked) || containsMixingAdvice(answer) || containsSpraySchedule(answer) || containsGuarantee(answer) || containsMoneyAmount(answer) || containsFinancialPromise(answer) || hasBlockedName(answer, BLOCKLIST) || positiveRegistration.test(answer)) return false;
   return true;
 }
 
