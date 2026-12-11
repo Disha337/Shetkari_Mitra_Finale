@@ -81,7 +81,7 @@ export function createFlow({ store, ledger, today = todayISO, getLang = () => 'm
       const t = assistText; reset(); return beginAssist(q.crop, t);
     }
     const p = parse(text, today());
-    if (p.intent === 'recall') return R(isLedgerRecall(text) ? answerLedgerRecall(text, ledger?.list?.() || [], today(), getLang(), p.crop) : answerRecall(p, store.list(), today()));
+    if (p.intent === 'recall') return R(isLedgerRecall(text) ? answerLedgerRecall(text, ledger?.list?.() || [], today(), getLang(), p.crop) : answerRecall(p, store.list(), today(), getLang()));
     if (p.intent === 'practice_question') {
       const c = lookup(text).crops[0];
       if (!c) { mode = 'practicecrop'; practice = { topic: p.topic }; tries = 0; return R(M.askCrop, { awaiting: 'slot' }); }

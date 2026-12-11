@@ -12,7 +12,7 @@ export function createStore(ls, key = KEY) {
       try {
         const demo = JSON.parse(ls.getItem(DEMO_DIARY_KEY) || '[]');
         const oldSamples = a.filter((e) => e?.sample); const real = a.filter((e) => !e?.sample);
-        ls.setItem(DEMO_DIARY_KEY, JSON.stringify([...(Array.isArray(demo) ? demo : []), ...oldSamples]));
+        ls.setItem(DEMO_DIARY_KEY, JSON.stringify([...(Array.isArray(demo) ? demo : []), ...oldSamples.map((row) => ({ ...row, demo: true }))]));
         ls.setItem(KEY, JSON.stringify(real)); a = real;
       } catch { /* leave the original value untouched if migration storage fails */ }
     }
@@ -20,14 +20,14 @@ export function createStore(ls, key = KEY) {
   };
   const write = (a) => { if (!ok) { mem = a; return false; } try { ls.setItem(key, JSON.stringify(a)); return true; } catch { ok = false; mem = a; return false; } };
   const mk = (e, sample = false, i = 0) => ({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    crop: e.crop, activity: e.activity, date: e.date, ordinal: e.ordinal ?? null, note: String(e.note || '').trim().slice(0, 160), sample, createdAt: Date.now() + i });
+    crop: e.crop, activity: e.activity, date: e.date, ordinal: e.ordinal ?? null, note: String(e.note || '').trim().slice(0, 160), sample, demo: e.demo === true || sample, createdAt: Date.now() + i });
   return {
     get persistent() { return ok; },
     list: read,
-    add(e) { const entry = { ...mk(e), sample: !!e.sample }; write([...read(), entry]); return entry; },
+    add(e) { if (key === DEMO_DIARY_KEY && e.demo !== true && e.sample !== true) return null; const entry = { ...mk(e), sample: !!e.sample, demo: e.demo === true || e.sample === true }; write([...read(), entry]); return entry; },
     replaceAll(entries) {
-      if (key === DEMO_DIARY_KEY || !Array.isArray(entries)) return false;
-      const replacement = entries.map((e, i) => ({ ...mk(e, false, i), ...(typeof e.id === 'string' && e.id ? { id: e.id } : {}), sample: false, ...(Number.isFinite(e.createdAt) ? { createdAt: e.createdAt } : {}) }));
+      if (!Array.isArray(entries) || (key !== DEMO_DIARY_KEY && entries.some((e) => e.demo === true || e.sample === true)) || (key === DEMO_DIARY_KEY && entries.some((e) => e.demo !== true && e.sample !== true))) return false;
+      const replacement = entries.map((e, i) => ({ ...mk(e, e.sample === true || e.demo === true, i), ...(typeof e.id === 'string' && e.id ? { id: e.id } : {}), sample: e.sample === true || e.demo === true, demo: e.demo === true || e.sample === true, ...(Number.isFinite(e.createdAt) ? { createdAt: e.createdAt } : {}) }));
       return write(replacement);
     },
     clear() { write([]); },

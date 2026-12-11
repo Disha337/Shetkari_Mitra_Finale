@@ -3,7 +3,7 @@ import { LANGS } from '../i18n/index.js';
 import { SpeechBar } from './common.jsx';
 import { parseBackupText } from '../lib/backup.js';
 
-export function SettingsScreen({ tr, lang, setLang, onSample, onDemo, onResetDemo, onExitDemo, demoMode = false, onReset, reminderOn, setReminderOn, onExportBackup, onRestoreBackup }) {
+export function SettingsScreen({ tr, lang, setLang, onSample, onDemo, onResetDemo, onExitDemo, demoMode = false, hasDemoData = false, onReset, reminderOn, setReminderOn, onExportBackup, onRestoreBackup }) {
   const [msg, setMsg] = useState(''); const [ask, setAsk] = useState(false); const [askDemo, setAskDemo] = useState(false);
   const [backupPreview, setBackupPreview] = useState(null); const [backupError, setBackupError] = useState('');
   const readBackup = async (event) => {
@@ -28,7 +28,7 @@ export function SettingsScreen({ tr, lang, setLang, onSample, onDemo, onResetDem
     <section className="card"><label className="check"><input type="checkbox" checked={reminderOn} onChange={(e) => setReminderOn(e.target.checked)} /> {tr('settings.reminderOn')}</label>
       <p className="small">{tr('settings.noPush')}</p></section>
     <section className="card"><h3>{tr('settings.demoTitle')}</h3><button type="button" className="b alt" onClick={() => setMsg(onDemo() ? tr('settings.demoDone') : tr('settings.demoExists'))}>{tr('settings.demo')}</button>
-      {demoMode && <><p className="banner">{tr('demo.sampleData')}</p><div className="row"><button type="button" className="b light" onClick={onExitDemo}>{tr('settings.demoExit')}</button><button type="button" className="b no" onClick={() => setAskDemo(true)}>{tr('settings.demoReset')}</button></div></>}
+      {hasDemoData && <><p className="banner">{tr('demo.notice')}</p><div className="row">{demoMode && <button type="button" className="b light" onClick={onExitDemo}>{tr('settings.demoExit')}</button>}<button type="button" className="b no" onClick={() => setAskDemo(true)}>{tr('settings.demoRemove')}</button></div></>}
       {askDemo && <div><p>{tr('settings.demoResetAsk')}</p><div className="row"><button type="button" className="b no" onClick={() => { onResetDemo(); setAskDemo(false); setMsg(tr('settings.demoResetDone')); }}>{tr('common.yes')}</button><button type="button" className="b light" onClick={() => setAskDemo(false)}>{tr('common.no')}</button></div></div>}
       {ask ? <div><p>{tr('settings.resetAsk')}</p><div className="row"><button type="button" className="b no" onClick={() => { onReset(); setAsk(false); setMsg(tr('settings.resetDone')); }}>{tr('common.yes')}</button><button type="button" className="b light" onClick={() => setAsk(false)}>{tr('common.no')}</button></div></div>
         : <button type="button" className="b no" onClick={() => setAsk(true)}>{tr('settings.reset')}</button>}

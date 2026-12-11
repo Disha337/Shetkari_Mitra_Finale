@@ -9,13 +9,14 @@ export function maharashtraSeason(date) {
 }
 
 export function buildAdvisorContext({ today, weatherCache = null, entries = [], ledger = [], turns = [] }) {
-  const saved = ledger.filter((row) => row?.confirmed !== false && row?.status !== 'pending' && row?.status !== 'cancelled');
-  const crops = [...new Set([...entries.map((row) => row.crop), ...saved.map((row) => row.crop)].filter(Boolean))];
+  const realEntries = entries.filter((row) => row?.demo !== true && row?.sample !== true);
+  const saved = ledger.filter((row) => row?.demo !== true && row?.sample !== true && row?.confirmed !== false && row?.status !== 'pending' && row?.status !== 'cancelled');
+  const crops = [...new Set([...realEntries.map((row) => row.crop), ...saved.map((row) => row.crop)].filter(Boolean))];
   const financeByCrop = Object.fromEntries(crops.map((crop) => {
     const records = saved.filter((row) => (row.crop || 'other') === crop);
     return [crop, totals(records)];
   }));
-  const recentActivities = [...entries]
+  const recentActivities = [...realEntries]
     .filter((row) => row && typeof row.date === 'string')
     .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0))
     .slice(0, 8)
@@ -49,7 +50,7 @@ export function buildAdvisorContext({ today, weatherCache = null, entries = [], 
 /** Minimal, read-only context for crop-photo advice; never fetches weather or includes finances. */
 export function buildPhotoContext({ today, weatherCache = null, entries = [] }) {
   const recentActivitiesByCrop = {};
-  for (const row of [...entries].filter((x) => x && typeof x.crop === 'string' && typeof x.date === 'string')
+  for (const row of [...entries].filter((x) => x && x.demo !== true && x.sample !== true && typeof x.crop === 'string' && typeof x.date === 'string')
     .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0))) {
     const rows = recentActivitiesByCrop[row.crop] ||= [];
     if (rows.length < 5) rows.push({ activity: String(row.activity || '').slice(0, 80), date: row.date });

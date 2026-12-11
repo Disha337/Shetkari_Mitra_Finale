@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createStore, DEMO_DIARY_KEY } from './lib/storage.js';
 import { createFlow } from './lib/flow.js';
 import { createLedger, DEMO_LEDGER_KEY } from './lib/ledger.js';
-import { loadDemoData, resetDemoData } from './lib/demoData.js';
+import { loadDemoData, resetDemoData, shouldAutoLoadDemo } from './lib/demoData.js';
 import { createAI } from './lib/ai.js';
 import { createAssistant } from './lib/assistant.js';
 import { addDays, todayISO } from './lib/dateUtils.js';
@@ -33,7 +33,25 @@ export default function App() {
   const realStore = useMemo(() => createStore(), []); const demoStore = useMemo(() => createStore(undefined, DEMO_DIARY_KEY), []);
   const realLedger = useMemo(() => createLedger(), []); const demoLedger = useMemo(() => createLedger(undefined, DEMO_LEDGER_KEY), []);
   const [demoMode, setDemoMode] = useState(false);
-  const store = demoMode ? demoStore : realStore; const ledger = demoMode ? demoLedger : realLedger;
+  const [, setDemoRevision] = useState(0);
+  const hasDemoRecords = demoStore.list().some((row) => row.demo === true || row.sample === true) || demoLedger.list().some((row) => row.demo === true || row.sample === true);
+  const [demoNoticeVisible, setDemoNoticeVisible] = useState(() => demoStore.list().some((row) => row.demo === true || row.sample === true) || demoLedger.list().some((row) => row.demo === true || row.sample === true));
+  const combinedStore = useMemo(() => ({
+    get persistent() { return realStore.persistent && demoStore.persistent; },
+    list: () => [...realStore.list(), ...demoStore.list()],
+    add: (record) => realStore.add(record),
+    update: (id, patch) => demoStore.list().some((row) => row.id === id && (row.demo || row.sample)) ? demoStore.update(id, patch) : realStore.update(id, patch),
+    remove: (id) => demoStore.list().some((row) => row.id === id && (row.demo || row.sample)) ? demoStore.remove(id) : realStore.remove(id),
+    clear: () => realStore.clear(),
+  }), [realStore, demoStore]);
+  const combinedLedger = useMemo(() => ({
+    list: () => [...realLedger.list(), ...demoLedger.list()],
+    add: (record) => realLedger.add(record),
+    update: (id, patch) => demoLedger.list().some((row) => row.id === id && (row.demo || row.sample)) ? demoLedger.update(id, patch) : realLedger.update(id, patch),
+    remove: (id) => demoLedger.list().some((row) => row.id === id && (row.demo || row.sample)) ? demoLedger.remove(id) : realLedger.remove(id),
+    clear: () => realLedger.clear(),
+  }), [realLedger, demoLedger]);
+  const store = hasDemoRecords ? combinedStore : realStore; const ledger = hasDemoRecords ? combinedLedger : realLedger;
   const flow = useMemo(() => createFlow({ store, ledger, getLang: () => langRef.current }), [store, ledger]);
   const ai = useMemo(() => createAI(), []);
   const getWeatherForecast = useCallback(async (intent) => {
@@ -155,23 +173,31 @@ export default function App() {
   useEffect(() => { if (showRem) saveReminder(markShown(rem)); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- count "shown today" when first displayed
 
   const go = (s) => { if (s !== 'home' && s !== 'photo') { stopRef.current?.(); } setScreen(s); };
-  const demo = () => { const ok = loadDemoData(demoStore, demoLedger); setDemoMode(true); setScreen('diary'); setDiaryTab('ledger'); setAnswer(null); flow.reset(); return ok; };
+  const demo = () => { const ok = loadDemoData(demoStore, demoLedger); setDemoRevision((n) => n + 1); setDemoNoticeVisible(true); setDemoMode(true); setScreen('diary'); setDiaryTab('ledger'); setAnswer(null); flow.reset(); return ok; };
   const exitDemo = () => { setDemoMode(false); setScreen('home'); };
-  const resetDemo = () => { resetDemoData(demoStore, demoLedger); setDemoMode(false); setScreen('home'); };
+  const resetDemo = () => { resetDemoData(demoStore, demoLedger); setDemoRevision((n) => n + 1); setDemoMode(false); setScreen('home'); setEntries(realStore.list()); setLedgerRecs(realLedger.list()); };
   const resetAll = () => { realStore.clear(); realLedger.clear(); setDemoMode(false); setEntries([]); setLedgerRecs([]); setPending(null); setAnswer(null); flow.reset(); };
   const exportRealBackup = () => {
     try {
-      const blob = new Blob([JSON.stringify(createBackupPayload(realStore, realLedger), null, 2)], { type: 'application/json' });
+      const backupStore = { list: () => [...realStore.list(), ...demoStore.list()] };
+      const backupLedger = { list: () => [...realLedger.list(), ...demoLedger.list()] };
+      const blob = new Blob([JSON.stringify(createBackupPayload(backupStore, backupLedger), null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob); const link = document.createElement('a');
       link.href = url; link.download = `shetkari-mitra-backup-${todayISO()}.json`; document.body.appendChild(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000); return true;
     } catch { return false; }
   };
   const restoreRealBackup = (data) => {
-    const result = restoreBackup(data, { store: realStore, ledger: realLedger, confirmed: true });
-    if (result.ok && !demoMode) { setEntries(realStore.list()); setLedgerRecs(realLedger.list()); }
+    const result = restoreBackup(data, { store: realStore, ledger: realLedger, demoStore, demoLedger, confirmed: true });
+    if (result.ok) { setDemoRevision((n) => n + 1); setEntries(store.list()); setLedgerRecs(ledger.list()); }
     return result;
   };
+  const autoDemoHandled = useRef(false);
+  useEffect(() => {
+    const search = globalThis.location?.search || '';
+    if (autoDemoHandled.current) return; autoDemoHandled.current = true;
+    if (shouldAutoLoadDemo(search, false, hasDemoRecords)) demo();
+  }, [hasDemoRecords]); // eslint-disable-line react-hooks/exhaustive-deps
   const workingText = phase === 'ai' ? `${tr('ai.working')} ${tr('ai.elapsed', { n: secs })}` : null;
 
   return (<div className="app">
@@ -205,9 +231,9 @@ export default function App() {
       </>}
       {screen === 'photo' && <PhotoScreen tr={tr} lang={lang} ai={ai} photoContext={buildPhotoContext({ today: todayISO(), weatherCache: loadWeatherCache(), entries: store.list() })} onBack={() => setScreen('home')} />}
       {screen === 'schemes' && <SchemesScreen tr={tr} lang={lang} onBack={() => setScreen('home')} />}
-      {screen === 'diary' && <DiaryScreen entries={entries} store={store} ledger={ledger} ledgerRecs={ledgerRecs} refresh={refresh} refreshLedger={refreshLedger} tr={tr} lang={lang} tab={diaryTab} setTab={setDiaryTab} demoMode={demoMode} initialLedgerText={financeDraft} onInitialLedgerTextConsumed={() => setFinanceDraft('')} />}
+      {screen === 'diary' && <DiaryScreen entries={entries} store={store} ledger={ledger} ledgerRecs={ledgerRecs} refresh={refresh} refreshLedger={refreshLedger} tr={tr} lang={lang} tab={diaryTab} setTab={setDiaryTab} demoMode={demoMode} hasDemoData={hasDemoRecords} demoNoticeVisible={demoNoticeVisible} onDismissDemoNotice={() => setDemoNoticeVisible(false)} initialLedgerText={financeDraft} onInitialLedgerTextConsumed={() => setFinanceDraft('')} />}
       {screen === 'weather' && <WeatherPanel view={wx} tr={tr} lang={lang} onRefresh={loadWeather} onManualSearch={loadWeather} />}
-      {screen === 'settings' && <SettingsScreen tr={tr} lang={lang} setLang={setLang} onDemo={demo} onResetDemo={resetDemo} onExitDemo={exitDemo} demoMode={demoMode} onReset={resetAll} reminderOn={!rem.optOut}
+      {screen === 'settings' && <SettingsScreen tr={tr} lang={lang} setLang={setLang} onDemo={demo} onResetDemo={resetDemo} onExitDemo={exitDemo} demoMode={demoMode} hasDemoData={hasDemoRecords} onReset={resetAll} reminderOn={!rem.optOut}
         onExportBackup={exportRealBackup} onRestoreBackup={restoreRealBackup}
         setReminderOn={(on) => { const st = { ...rem, optOut: !on }; setRem(st); saveReminder(st); }}
         onSample={(s) => { setText(s); setScreen('home'); setTimeout(() => inputRef.current?.focus(), 0); }} />}

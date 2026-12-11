@@ -3,14 +3,14 @@ import { addDays } from './dateUtils.js';
 import { totals } from './ledger.js';
 import { t } from '../i18n/index.js';
 /** Answers ONLY from saved entries. Never invents history. */
-export function answerRecall(p, entries, today) {
+export function answerRecall(p, entries, today, lang = 'mr') {
   if (!entries.length) return M.emptyDiary;
   const f = entries.filter((e) => (!p.crop || e.crop === p.crop) && (!p.activity || e.activity === p.activity)
     && (!p.dateFound || e.date === p.date)
     && (!p.rangeDays || (e.date >= addDays(today, -p.rangeDays) && e.date <= today)));
   if (!f.length) return M.notFound;
   const s = [...f].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
-  const tag = (e) => describeEntry(e, today) + (e.sample ? ' (नमुना)' : '');
+  const tag = (e) => describeEntry(e, today) + ((e.demo || e.sample) ? ` (${t(lang, 'demo.tag')})` : '');
   if (p.rangeDays && !p.activity) return `गेल्या ${p.rangeDays} दिवसांतील नोंदी: ` + s.slice(0, 8).map(tag).join('. ') + '.';
   if (p.activity) return `शेवटची नोंद: ${tag(s[0])}.`;
   return s.slice(0, 5).map(tag).join('. ') + '.';
@@ -30,9 +30,10 @@ export function answerLedgerRecall(text, records, today, lang = 'mr', crop = nul
   const scopedRows = records.filter((r) => r.confirmed !== false && r.status !== 'pending' && r.status !== 'cancelled' && (last || (r.date >= start && r.date <= end)) && (!crop || (r.crop || 'other') === crop));
   const rows = scopedRows.filter((r) => (!expenseOnly || r.type === 'expense') && (!incomeOnly || r.type === 'income'));
   if (!rows.length) return t(lang, 'recall.financeEmpty');
-  if (last) { const r = [...rows].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)[0]; return t(lang, expenseOnly ? 'recall.lastExpense' : 'recall.lastIncome', { date: r.date, amount: `₹${Number(r.amount).toLocaleString('en-IN')}`, crop: t(lang, `crop.${r.crop || 'other'}`), category: t(lang, `ledger.category.${r.category || 'other'}`) }); }
+  const demoNote = rows.some((record) => record.demo || record.sample) ? ` ${t(lang, 'demo.includedInTotals')}` : '';
+  if (last) { const r = [...rows].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)[0]; return `${t(lang, expenseOnly ? 'recall.lastExpense' : 'recall.lastIncome', { date: r.date, amount: `₹${Number(r.amount).toLocaleString('en-IN')}`, crop: t(lang, `crop.${r.crop || 'other'}`), category: t(lang, `ledger.category.${r.category || 'other'}`) })}${(r.demo || r.sample) ? ` (${t(lang, 'demo.tag')})` : ''}${demoNote}`; }
   const sum = totals(scopedRows); const selectedTotal = expenseOnly ? sum.expense : incomeOnly ? sum.income : sum.balance;
   const key = expenseOnly ? 'recall.expenseTotal' : incomeOnly ? 'recall.incomeTotal' : 'recall.financeTotal';
   const summary = t(lang, key, { amount: `₹${selectedTotal.toLocaleString('en-IN')}`, count: rows.length, start, end });
-  return `${summary} ${t(lang, 'recall.recordedDifference', { amount: `₹${sum.balance.toLocaleString('en-IN')}` })}`;
+  return `${summary} ${t(lang, 'recall.recordedDifference', { amount: `₹${sum.balance.toLocaleString('en-IN')}` })}${demoNote}`;
 }

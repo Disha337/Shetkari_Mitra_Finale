@@ -10,7 +10,7 @@ const goodBackup = () => ({ format: BACKUP_FORMAT, version: 1, exportedAt: '2026
 });
 
 describe('local record backup and restore', () => {
-  it('exports confirmed real records and excludes demo, pending, incomplete and cancelled rows', () => {
+  it('exports real and demo rows with the demo flag, excluding pending, incomplete and cancelled rows', () => {
     const payload = createBackupPayload(
       { list: () => [{ id: 'd1', crop: 'onion', activity: 'irrigation', date: '2026-12-09', sample: false }, { id: 'demo', crop: 'cotton', activity: 'inspection', date: '2026-12-08', sample: true }] },
       { list: () => [
@@ -18,7 +18,8 @@ describe('local record backup and restore', () => {
         { id: 'sample', type: 'income', amount: 5, date: '2026-12-09', crop: 'cotton', category: 'crop_sale', confirmed: true, sample: true },
         { id: 'pending', type: 'expense', amount: 9, confirmed: false }, { id: 'cancelled', type: 'expense', amount: 1, confirmed: true, status: 'cancelled' },
       ] }, '2026-12-10T00:00:00.000Z');
-    expect(payload.diary.map((r) => r.id)).toEqual(['d1']); expect(payload.ledger.map((r) => r.id)).toEqual(['saved']);
+    expect(payload.diary.map((r) => r.id)).toEqual(['d1', 'demo']); expect(payload.diary.find((r) => r.id === 'demo').demo).toBe(true);
+    expect(payload.ledger.map((r) => r.id)).toEqual(['saved', 'sample']); expect(payload.ledger.find((r) => r.id === 'sample').demo).toBe(true);
     expect(parseBackupText(JSON.stringify(payload))).toMatchObject({ ok: true });
   });
 
@@ -50,5 +51,19 @@ describe('local record backup and restore', () => {
     expect(ledger.list()[0]).toMatchObject({ id: 'ledger-1', amount: 30000, confirmed: true, sample: false, quantity: 10, unit: 'quintal', pricePerUnit: 3000 });
     expect(demoStore.list()).toHaveLength(1); expect(demoLedger.list()).toHaveLength(1);
     expect(demoStore.replaceAll(backup.diary)).toBe(false); expect(demoLedger.replaceAll(backup.ledger)).toBe(false);
+  });
+
+  it('round-trips demo flags into demo storage while leaving real records separate', () => {
+    const realDiaryLs = memory(); const realLedgerLs = memory(); const demoDiaryLs = memory(); const demoLedgerLs = memory();
+    const store = createStore(realDiaryLs); const ledger = createLedger(realLedgerLs);
+    const demoStore = createStore(demoDiaryLs, DEMO_DIARY_KEY); const demoLedger = createLedger(demoLedgerLs, DEMO_LEDGER_KEY);
+    store.add({ crop: 'cotton', activity: 'sowing', date: '2026-12-01' });
+    demoStore.add({ crop: 'onion', activity: 'irrigation', date: '2026-12-02', demo: true });
+    demoLedger.add({ type: 'expense', amount: 100, date: '2026-12-02', crop: 'onion', category: 'seeds', confirmed: true, demo: true });
+    const payload = createBackupPayload({ list: () => [...store.list(), ...demoStore.list()] }, { list: () => [...ledger.list(), ...demoLedger.list()] }, '2026-12-10T00:00:00.000Z');
+    expect(payload.diary.find((row) => row.demo)).toBeTruthy(); expect(payload.ledger.find((row) => row.demo)).toBeTruthy();
+    expect(restoreBackup(payload, { store, ledger, demoStore, demoLedger, confirmed: true })).toMatchObject({ ok: true });
+    expect(store.list().every((row) => !row.demo)).toBe(true); expect(demoStore.list().every((row) => row.demo)).toBe(true);
+    expect(demoLedger.list().every((row) => row.demo)).toBe(true);
   });
 });

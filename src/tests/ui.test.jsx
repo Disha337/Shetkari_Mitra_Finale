@@ -64,8 +64,8 @@ describe('other screens render', () => {
     expect(h).toContain(tr('settings.privacyStorage')); expect(h).toContain(tr('settings.backupExport')); expect(h).toContain(tr('settings.backupImport')); expect(h).toContain('accept="application/json,.json"');
   });
   it('demo settings identify the sample dataset and provide exit/reset controls', () => {
-    const h = renderToString(<SettingsScreen tr={tr} lang="mr" setLang={noop} onSample={noop} onDemo={noop} onReset={noop} onResetDemo={noop} onExitDemo={noop} demoMode reminderOn setReminderOn={noop} />);
-    expect(h).toContain(tr('demo.sampleData')); expect(h).toContain(tr('settings.demoExit')); expect(h).toContain(tr('settings.demoReset'));
+    const h = renderToString(<SettingsScreen tr={tr} lang="mr" setLang={noop} onSample={noop} onDemo={noop} onReset={noop} onResetDemo={noop} onExitDemo={noop} demoMode hasDemoData reminderOn setReminderOn={noop} />);
+    expect(h).toContain(tr('demo.notice')); expect(h).toContain(tr('settings.demoExit')); expect(h).toContain(tr('settings.demoRemove'));
   });
   it('diary has the second tab and the ledger/Khata sits behind it', () => {
     const store = createStore({ getItem: () => null, setItem() {}, removeItem() {} }); const ledger = createLedger({ getItem: () => null, setItem() {}, removeItem() {} });

@@ -15,18 +15,19 @@ export function createLedger(ls, key = KEY) {
   const write = (a) => { if (!ok) { mem = a; return false; } try { ls.setItem(key, JSON.stringify(a)); return true; } catch { ok = false; mem = a; return false; } };
   return {
     list: read,
-    add({ type, amount, note = '', date, crop = 'other', category = 'other', confirmed = true, sample = false, quantity, unit, pricePerUnit }) {
+    add({ type, amount, note = '', date, crop = 'other', category = 'other', confirmed = true, sample = false, demo = false, quantity, unit, pricePerUnit }) {
+      if (key === DEMO_LEDGER_KEY && !demo && !sample) return null;
       const n = Number(amount);
       if (!['expense', 'income'].includes(type) || !Number.isFinite(n) || n <= 0 || n > 1_000_000_000_000 || !/^\d{4}-\d{2}-\d{2}$/.test(date || '') || confirmed !== true) return null;
       crop = CROPS.has(crop) ? crop : 'other';
       const validCategory = type === 'income' ? new Set(['crop_sale', 'other']) : EXPENSE_CATEGORIES;
       category = validCategory.has(category) ? category : 'other';
-      const rec = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, type, amount: Math.round(n * 100) / 100, note: String(note).trim().slice(0, 80), date, crop, category, confirmed: !!confirmed, sample: !!sample, ...(type === 'income' && Number.isFinite(Number(quantity)) && Number(quantity) > 0 ? { quantity: Number(quantity), ...(typeof unit === 'string' && unit.length <= 24 ? { unit } : {}) } : {}), ...(type === 'income' && Number.isFinite(Number(pricePerUnit)) && Number(pricePerUnit) > 0 ? { pricePerUnit: Number(pricePerUnit) } : {}), createdAt: Date.now() };
+      const rec = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, type, amount: Math.round(n * 100) / 100, note: String(note).trim().slice(0, 80), date, crop, category, confirmed: !!confirmed, sample: !!sample, demo: !!demo || !!sample, ...(type === 'income' && Number.isFinite(Number(quantity)) && Number(quantity) > 0 ? { quantity: Number(quantity), ...(typeof unit === 'string' && unit.length <= 24 ? { unit } : {}) } : {}), ...(type === 'income' && Number.isFinite(Number(pricePerUnit)) && Number(pricePerUnit) > 0 ? { pricePerUnit: Number(pricePerUnit) } : {}), createdAt: Date.now() };
       write([...read(), rec]); return rec;
     },
     replaceAll(records) {
-      if (key === DEMO_LEDGER_KEY || !Array.isArray(records)) return false;
-      const replacement = records.map((r) => ({ ...r, id: String(r.id), amount: Math.round(Number(r.amount) * 100) / 100, confirmed: true, sample: false }));
+      if (!Array.isArray(records) || (key !== DEMO_LEDGER_KEY && records.some((r) => r.demo === true || r.sample === true)) || (key === DEMO_LEDGER_KEY && records.some((r) => r.demo !== true && r.sample !== true))) return false;
+      const replacement = records.map((r) => ({ ...r, id: String(r.id), amount: Math.round(Number(r.amount) * 100) / 100, confirmed: true, sample: r.sample === true || r.demo === true, demo: r.demo === true || r.sample === true }));
       return write(replacement);
     },
     update(id, patch = {}) {
