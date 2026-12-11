@@ -95,7 +95,12 @@ export default function App() {
     else if (r.source === 'weather-fallback') ans = { kind: 'rule', text: r.reply, note: tr('weatherWork.aiUnavailable'), weatherMeta: r.weatherMeta };
     else if (r.source === 'weather-unavailable') ans = { kind: 'rule', text: tr(r.reason === 'location' ? 'weatherWork.locationNeeded' : 'weatherWork.forecastUnavailable') };
     else if (r.source === 'ai-failed') ans = { kind: 'error', text: tr('ai.failed') };
-    else if (r.source === 'ai') ans = { kind: 'ai', text: r.reply };
+    else if (r.source === 'ai') {
+      const detail = r.structuredAnswer;
+      const firstSection = detail?.sections?.[0];
+      const shortText = detail ? [detail.summary, firstSection?.heading, ...(firstSection?.points || [])].filter(Boolean).join('. ') : r.reply;
+      ans = { kind: 'ai', text: detail?.summary || r.reply, sections: detail?.sections || [], fullText: r.reply, spokenText: shortText, followUps: r.followUps || [] };
+    }
     else if (r.source === 'rule-fallback') ans = { kind: 'rule', text: r.reply || (r.unknown === 'noinfo' ? tr('ai.noInfo') : tr('ai.notFarm')), note: r.aiOff ? tr('ai.noKey') : '' };
     else ans = { kind: 'rule', text: r.code === 'saved' ? tr('diary.saved') : r.code === 'cancelled' ? tr('diary.cancelled') : typeof r.reply === 'string' && r.reply.startsWith('advisor.') ? tr(r.reply) : r.reply, ruleText: !r.code };
     setAnswer(ans);

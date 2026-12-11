@@ -38,7 +38,7 @@ export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherFore
       return { source: 'ai-followup', reply: followUpQuestion, awaiting: 'slot' };
     }
     const reply = Array.isArray(result.crops) ? { ...result, recordedFinanceByCrop: context?.recordedFinanceByCrop || {} } : `${result.answer || ''}${result.advisoryNote ? ` ${result.advisoryNote}` : ''}${result.registrationNote ? ` ${result.registrationNote}` : ''}`.trim();
-    return { source: Array.isArray(result.crops) ? 'plan' : source, reply, weatherMeta };
+    return { source: Array.isArray(result.crops) ? 'plan' : source, reply, weatherMeta, structuredAnswer: result.structuredAnswer || null, followUps: result.followUps || [] };
   };
   const continueAdvisor = async (text, context, onAiStart) => {
     if (/^(?:cancel|stop|रद्द|बंद|रोकें|रोक दो)$/iu.test(text)) { advisor = null; return { source: 'rule', reply: { key: 'advisor.cancelled' } }; }

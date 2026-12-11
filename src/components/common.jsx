@@ -35,6 +35,7 @@ export function AnswerCard({ answer, question, tr, lang, onFollowUp, onFullAnswe
     {answer.kind === 'ai' && <div className="tag ai">{tr('ai.label')}</div>}
     {question && <h3 className="answer-question">{question}</h3>}
     <p className="atext">{answer.text}</p>
+    {Array.isArray(answer.sections) && answer.sections.map((section, index) => <div className="answer-section" key={`${section.heading}-${index}`}><h4>{section.heading}</h4><ul>{section.points.map((point, i) => <li key={`${i}-${point}`}>{point}</li>)}</ul></div>)}
     {answer.fullText && answer.fullText !== answer.text && <button type="button" className="linkbtn" onClick={() => onFullAnswer?.(answer.fullText)}>{tr('home.fullAnswerListen')}</button>}
     {Array.isArray(answer.followUps) && answer.followUps.length > 0 && <div className="answer-followups" aria-label={tr('home.followUps')}>
       {answer.followUps.slice(0, 3).map((item, i) => <button type="button" className="b light" key={`${i}-${item}`} onClick={() => onFollowUp?.(item)}>{item}</button>)}

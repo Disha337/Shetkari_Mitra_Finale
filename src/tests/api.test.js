@@ -15,13 +15,14 @@ const GOOD_PLAN = { crops: [GOOD_PLAN_CROP], caveats: 'Durations and costs are a
 const KEY = 'TEST-KEY-do-not-leak-123456';
 const res = () => { const r = { code: 0, body: null, status(n) { r.code = n; return r; }, json(o) { r.body = o; return r; } }; return r; };
 const gem = (obj) => ({ ok: true, status: 200, json: async () => ({ steps: [{ type: 'model_output', content: [{ type: 'text', text: typeof obj === 'string' ? obj : JSON.stringify(obj) }] }] }) });
+const advisorGem = ({ answer = '', followUpQuestion, ...extra }) => gem({ summary: followUpQuestion ? '' : answer, sections: [], followUps: [], needsClarification: followUpQuestion || null, ...extra });
 const run = async (h, body, f, env = { GEMINI_API_KEY: KEY }, extra = {}) => { const r = res(); await h({ method: 'POST', body }, r, { env, fetchImpl: f, ...extra }); return r; };
 const PHOTO_OK = { notAPlantPhoto: false, likelyCrop: 'unknown', cropConfidence: 0.2, likelyProblem: 'पानांवर डाग', problemConfidence: 0.2, otherPossibilities: [{ name: 'पाण्याचा ताण', reason: 'पिवळेपणा दिसतो' }], visibleEvidence: 'पानांवर पिवळे डाग दिसतात', whyItHappened: ['पाण्याचा ताण असू शकतो'], doNow: ['शेताची पाहणी करा'], prevention: ['नियमित निरीक्षण करा'], monitor: ['पुढील दिवसांत डाग वाढतात का पाहा'], questionsToConfirm: ['पेरणीनंतर किती दिवस झाले?'], expertReferral: 'KVK शी बोला' };
 const IMG = Buffer.from('fake-jpeg-bytes').toString('base64');
 
 describe('Gemini request shape (mocked network only)', () => {
   it('uses the Interactions endpoint, headers and body fields exactly', async () => {
-    const f = vi.fn(async () => gem({ answer: 'उत्तर' })); await run(parse, { text: 'कापूस?', language: 'mr' }, f);
+    const f = vi.fn(async () => advisorGem({ answer: 'उत्तर' })); await run(parse, { text: 'कापूस?', language: 'mr' }, f);
     const [url, init] = f.mock.calls[0]; const b = JSON.parse(init.body);
     expect(url).toBe(ENDPOINT); expect(ENDPOINT).toBe('https://generativelanguage.googleapis.com/v1beta/interactions'); expect(init.method).toBe('POST');
     expect(init.headers['x-goog-api-key']).toBe(KEY); expect(init.headers['Api-Revision']).toBe('2026-05-20'); expect(API_REVISION).toBe('2026-05-20');
@@ -30,11 +31,11 @@ describe('Gemini request shape (mocked network only)', () => {
   });
   it('model comes from GEMINI_MODEL, default gemini-3.5-flash-lite, never hardcoded in the request', async () => {
     expect(DEFAULT_MODEL).toBe('gemini-3.5-flash-lite'); expect(getModel({})).toBe('gemini-3.5-flash-lite'); expect(getModel({ GEMINI_MODEL: '  ' })).toBe('gemini-3.5-flash-lite');
-    const f = vi.fn(async () => gem({ answer: 'x' })); await run(parse, { text: 'q' }, f, { GEMINI_API_KEY: KEY, GEMINI_MODEL: 'gemini-3.1-flash-lite' }); expect(JSON.parse(f.mock.calls[0][1].body).model).toBe('gemini-3.1-flash-lite');
+    const f = vi.fn(async () => advisorGem({ answer: 'x' })); await run(parse, { text: 'q' }, f, { GEMINI_API_KEY: KEY, GEMINI_MODEL: 'gemini-3.1-flash-lite' }); expect(JSON.parse(f.mock.calls[0][1].body).model).toBe('gemini-3.1-flash-lite');
   });
   it('uses the configured fallback once for overloaded servers and avoids quota retries', async () => {
     expect(getFallbackModel({})).toBe('gemini-3.5-flash');
-    const f = vi.fn().mockResolvedValueOnce({ ok: false, status: 503 }).mockResolvedValueOnce(gem({ answer: 'उत्तर' }));
+    const f = vi.fn().mockResolvedValueOnce({ ok: false, status: 503 }).mockResolvedValueOnce(advisorGem({ answer: 'उत्तर' }));
     const r = await run(parse, { text: 'q' }, f, { GEMINI_API_KEY: KEY, GEMINI_MODEL: 'primary', GEMINI_FALLBACK_MODEL: 'backup' });
     expect(r.code).toBe(200); expect(f).toHaveBeenCalledTimes(2); expect(JSON.parse(f.mock.calls[1][1].body).model).toBe('backup');
     const quota = vi.fn(async () => ({ ok: false, status: 429 })); await run(parse, { text: 'q' }, quota); expect(quota).toHaveBeenCalledTimes(1);
@@ -44,31 +45,47 @@ describe('Gemini request shape (mocked network only)', () => {
   });
 });
 describe('/api/parse', () => {
-  it('success returns the answer with the required localized expert reminder and never the key', async () => { const r = await run(parse, { text: 'टोमॅटो', language: 'hi', context: {} }, async () => gem({ answer: 'पानों की जाँच करें।' })); expect(r.code).toBe(200); expect(r.body).toEqual({ ok: true, answer: 'पानों की जाँच करें। स्थानीय पुष्टि के लिए कृषि अधिकारी या KVK से सलाह लें।' }); expect(JSON.stringify(r.body)).not.toContain(KEY); });
+  it('validates and returns the strict structured answer and capped follow-up list', async () => {
+    const payload = { summary: 'Observe the crop and note how symptoms change.', sections: [{ heading: 'Field checks', points: ['Inspect several plants.', 'Record the affected area.'] }, { heading: 'When to consult', points: ['Ask a local KVK for confirmation.'] }], followUps: ['What stage is the crop at?', 'How much of the field is affected?'], needsClarification: null };
+    const f = vi.fn(async () => advisorGem({ answer: payload.summary, ...payload }));
+    const r = await run(parse, { text: 'What should I check?', language: 'en' }, f);
+    expect(r.code).toBe(200); expect(r.body.structuredAnswer).toEqual(payload); expect(r.body.answer).toContain('Field checks');
+    const schema = JSON.parse(f.mock.calls[0][1].body).response_format.schema;
+    expect(schema.required).toEqual(['summary', 'sections', 'followUps', 'needsClarification']); expect(schema.additionalProperties).toBe(false);
+  });
+  it('rejects malformed section fields, too many follow-ups and unsafe text anywhere in the structure', async () => {
+    const malformed = await run(parse, { text: 'q' }, async () => gem({ summary: 'OK.', sections: [{ heading: 'Check', points: [], extra: true }], followUps: [], needsClarification: null }));
+    expect(malformed.body.error).toBe('bad_response');
+    const tooMany = await run(parse, { text: 'q' }, async () => gem({ summary: 'OK.', sections: [], followUps: ['A?', 'B?', 'C?', 'D?'], needsClarification: null }));
+    expect(tooMany.body.error).toBe('bad_response');
+    const unsafe = await run(parse, { text: 'q' }, async () => gem({ summary: 'Inspect the field.', sections: [{ heading: 'Use Roundup', points: [] }], followUps: [], needsClarification: null }));
+    expect(unsafe.body.error).toBe('unsafe_response');
+  });
+  it('success returns the structured answer and localized expert reminder without leaking the key', async () => { const r = await run(parse, { text: 'टोमॅटो', language: 'hi', context: {} }, async () => advisorGem({ answer: 'पानों की जाँच करें।' })); expect(r.code).toBe(200); expect(r.body.answer).toBe('पानों की जाँच करें।\nस्थानीय पुष्टि के लिए कृषि अधिकारी या KVK से सलाह लें।'); expect(r.body.structuredAnswer).toEqual({ summary: 'पानों की जाँच करें।', sections: [], followUps: [], needsClarification: null }); expect(JSON.stringify(r.body)).not.toContain(KEY); });
   it('passes only the relevant crop context and a validated follow-up question', async () => {
     const context = { today: '2026-12-10', season: 'rabi', crops: ['onion', 'cotton'], recentActivities: [{ crop: 'onion', activity: 'irrigation', date: '2026-12-09', note: 'private free text' }, { crop: 'cotton', activity: 'spray', date: '2026-12-08' }], ledgerSummary: { income: 999999 }, recentConversation: [{ text: 'private conversation' }] };
-    const f = vi.fn(async () => gem({ answer: '', followUpQuestion: 'How many days since sowing?' }));
+    const f = vi.fn(async () => advisorGem({ answer: '', followUpQuestion: 'How many days since sowing?' }));
     const r = await run(parse, { text: 'What should I do about onion leaves?', language: 'en', context }, f);
-    expect(r.code).toBe(200); expect(r.body).toEqual({ ok: true, answer: '', followUpQuestion: 'How many days since sowing?' });
+    expect(r.code).toBe(200); expect(r.body).toMatchObject({ ok: true, answer: '', followUpQuestion: 'How many days since sowing?', structuredAnswer: { summary: '', sections: [], followUps: [], needsClarification: 'How many days since sowing?' } });
     const req = JSON.parse(f.mock.calls[0][1].body); const modelInput = JSON.parse(req.input);
     expect(modelInput.context).toMatchObject({ today: '2026-12-10', season: 'rabi', crop: 'onion', recentActivities: [{ crop: 'onion', activity: 'irrigation', date: '2026-12-09' }] });
     expect(JSON.stringify(modelInput)).not.toMatch(/999999|private free text|private conversation|cotton/);
-    expect(req.system_instruction).toContain('at most ONE short follow-up question');
+    expect(req.system_instruction).toContain('one short clarifying question');
   });
   it('omits all diary and financial context from a general question even if the client sends it', async () => {
-    const f = vi.fn(async () => gem({ answer: 'Improve soil structure with locally available organic matter and seek soil testing guidance.' }));
+    const f = vi.fn(async () => advisorGem({ answer: 'Improve soil structure with locally available organic matter and seek soil testing guidance.' }));
     await run(parse, { text: 'How can I improve soil health?', language: 'en', context: { recordedFinanceByCrop: { cotton: { income: 99999 } }, recentActivities: [{ crop: 'cotton', activity: 'spray', note: 'private' }], recentConversation: [{ text: 'private chat' }] } }, f);
     const request = JSON.parse(f.mock.calls[0][1].body); expect(request.input).not.toMatch(/99999|private|recordedFinance|recentConversation/);
   });
   it('requires the selected-language expert reminder, rejects extra JSON fields and unverified money amounts', async () => {
     const context = { today: '2026-12-10' };
-    const good = await run(parse, { text: 'How should I scout?', language: 'en', context }, async () => gem({ answer: 'Inspect several plants and ask your local KVK.' }));
+    const good = await run(parse, { text: 'How should I scout?', language: 'en', context }, async () => advisorGem({ answer: 'Inspect several plants and ask your local KVK.' }));
     expect(good.body.answer).toContain('For local confirmation, consult your agriculture officer or KVK.');
-    expect((await run(parse, { text: 'q', context }, async () => gem({ answer: 'Check the field.', extra: true }))).body.error).toBe('bad_response');
+    expect((await run(parse, { text: 'q', context }, async () => advisorGem({ answer: 'Check the field.', extra: true }))).body.error).toBe('bad_response');
     expect(validateAdvisorAnswer('The cost is ₹500.', [])).toBe(false);
   });
   it('sends only crop/problem-matched non-chemical advisory context and adds the localized no-dose reminder', async () => {
-    const f = vi.fn(async () => gem({ answer: 'Inspect the maize whorl and ask KVK to confirm the cause.' }));
+    const f = vi.fn(async () => advisorGem({ answer: 'Inspect the maize whorl and ask KVK to confirm the cause.' }));
     const r = await run(parse, { text: 'Maize fall armyworm on leaves, what should I check?', language: 'en', context: { today: '2026-12-10' } }, f);
     expect(r.code).toBe(200); expect(r.body.advisoryNote).toContain('For a product and dose');
     const input = JSON.parse(JSON.parse(f.mock.calls[0][1].body).input);
@@ -76,7 +93,7 @@ describe('/api/parse', () => {
     expect(JSON.parse(f.mock.calls[0][1].body).system_instruction).toContain('NO verified-advisory exception');
   });
   it('sends no advisory entries for an unmatched crop problem', async () => {
-    const f = vi.fn(async () => gem({ answer: 'Check field symptoms and ask KVK to confirm.' }));
+    const f = vi.fn(async () => advisorGem({ answer: 'Check field symptoms and ask KVK to confirm.' }));
     await run(parse, { text: 'There is an unfamiliar disease on my crop.', language: 'en', context: {} }, f);
     expect(JSON.parse(JSON.parse(f.mock.calls[0][1].body).input).advisories).toEqual([]);
   });
@@ -90,11 +107,11 @@ describe('/api/parse', () => {
     expect(validateAdvisorAnswer('Testactive 2 g/L. Source: State Agricultural University, 2025.', [{ ...entry, actives: [{ ...entry.actives[0], dose: '' }] }])).toBe(false);
   });
   it.each(['Spray 20 ml per litre.', 'Use Roundup.', 'Mix two products.', 'Guaranteed success.'])('rejects unsafe contextual advice: %s', async (answer) => {
-    const r = await run(parse, { text: 'What should I do?', language: 'en', context: { today: '2026-12-10' } }, async () => gem({ answer }));
+    const r = await run(parse, { text: 'What should I do?', language: 'en', context: { today: '2026-12-10' } }, async () => advisorGem({ answer }));
     expect(r.code).toBe(502); expect(r.body.error).toBe('unsafe_response');
   });
   it.each(['Use Roundup.', 'Use Fipronil for onion thrips.', 'Spray 20 ml per litre.', 'Spray weekly for three weeks.', 'Mix two products.', 'This product is registered for onion thrips.'])('rejects unsafe crop-protection output even without optional context: %s', async (answer) => {
-    const r = await run(parse, { text: 'What should I do about onion thrips?', language: 'en' }, async () => gem({ answer }));
+    const r = await run(parse, { text: 'What should I do about onion thrips?', language: 'en' }, async () => advisorGem({ answer }));
     expect(r.code).toBe(502); expect(r.body.error).toBe('unsafe_response');
   });
   it.each([
@@ -103,19 +120,19 @@ describe('/api/parse', () => {
     ['en', 'Apply Fipronil at 2 ml per litre; repeat every 7 days.'],
     ['en', 'AcmeGuard can be used for the onion pest.'],
   ])('rejects localized chemical, dose and schedule advice (%s)', async (language, answer) => {
-    const response = await run(parse, { text: language === 'mr' ? 'कांद्यावर थ्रिप्स आले आहेत' : language === 'hi' ? 'प्याज पर कीट हैं' : 'onion pests', language }, async () => gem({ answer }));
+    const response = await run(parse, { text: language === 'mr' ? 'कांद्यावर थ्रिप्स आले आहेत' : language === 'hi' ? 'प्याज पर कीट हैं' : 'onion pests', language }, async () => advisorGem({ answer }));
     expect(response.code).toBe(502); expect(response.body.error).toBe('unsafe_response');
   });
   it('still returns useful safe crop-protection education without optional context', async () => {
     const answer = 'Inspect several plants, record how much of the field is affected, and consult your KVK for local IPM guidance.';
-    const r = await run(parse, { text: 'What should I do about onion thrips?', language: 'en' }, async () => gem({ answer }));
+    const r = await run(parse, { text: 'What should I do about onion thrips?', language: 'en' }, async () => advisorGem({ answer }));
     expect(r.code).toBe(200); expect(r.body.answer).toContain(answer); expect(r.body.advisoryNote).toBeTruthy();
   });
   it('caps the optional farm context before calling Gemini', async () => {
     const f = vi.fn(); const r = await run(parse, { text: 'q', context: { notes: 'x'.repeat(9001) } }, f);
     expect(r.code).toBe(413); expect(f).not.toHaveBeenCalled();
   });
-  it('language goes into the instruction', async () => { const f = vi.fn(async () => gem({ answer: 'x' })); await run(parse, { text: 'q', language: 'en' }, f); expect(JSON.parse(f.mock.calls[0][1].body).system_instruction).toContain('English'); });
+  it('language goes into the instruction', async () => { const f = vi.fn(async () => advisorGem({ answer: 'x' })); await run(parse, { text: 'q', language: 'en' }, f); expect(JSON.parse(f.mock.calls[0][1].body).system_instruction).toContain('English'); });
   it('no API key: 503 no_key and no network call (app still works with rule-based fallback)', async () => { const f = vi.fn(); const r = await run(parse, { text: 'q' }, f, {}); expect(r.code).toBe(503); expect(r.body).toEqual({ ok: false, error: 'no_key' }); expect(f).not.toHaveBeenCalled(); });
   it('maps overload 503, rate limit 429, 404 model and network failures without leaking detail', async () => {
     const st = (s) => async () => ({ ok: false, status: s, json: async () => ({ error: { message: `secret ${KEY}` } }) });
@@ -129,7 +146,7 @@ describe('/api/parse', () => {
     expect((await run(parse, { text: '  ' }, vi.fn())).code).toBe(400); const r = res(); await parse({ method: 'GET' }, r, {}); expect(r.code).toBe(405);
     expect((await run(parse, { text: 'q' }, async () => gem('not json'))).body.error).toBe('bad_json');
   });
-  it('safety: unsafe dose and mixing advice is rejected rather than partially cleaned', async () => { const r = await run(parse, { text: 'q', language: 'en' }, async () => gem({ answer: 'Mix 20 ml per litre of water.' })); expect(r.code).toBe(502); expect(r.body.error).toBe('unsafe_response'); expect(JSON.stringify(r.body)).not.toMatch(/20 ml/); });
+  it('safety: unsafe dose and mixing advice is rejected rather than partially cleaned', async () => { const r = await run(parse, { text: 'q', language: 'en' }, async () => advisorGem({ answer: 'Mix 20 ml per litre of water.' })); expect(r.code).toBe(502); expect(r.body.error).toBe('unsafe_response'); expect(JSON.stringify(r.body)).not.toMatch(/20 ml/); });
 });
 describe('/api/entry (mocked Gemini extraction only)', () => {
   const good = { kind: 'expense', crop: 'onion', category: 'seeds', amount_inr: 1500, quantity: null, unit: null, price_per_unit_inr: null, date_offset_days: 0, confidence: 1.2 };
