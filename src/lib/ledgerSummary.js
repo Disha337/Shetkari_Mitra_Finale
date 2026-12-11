@@ -14,6 +14,61 @@ export function ledgerByCrop(records = [], type, cropLabels = {}) {
   const ids = [...new Set(records.filter(confirmed).map((r) => r.crop || 'other'))];
   return ids.map((id) => ({ crop: id, label: cropLabels[id] || id, value: records.filter((r) => confirmed(r) && (r.crop || 'other') === id && r.type === type).reduce((s, r) => s + (Number(r.amount) || 0), 0) }));
 }
+
+const confirmedSaved = (row) => row?.confirmed === true && row?.status !== 'pending' && row?.status !== 'cancelled';
+const cents = (value) => Number.isFinite(Number(value)) ? Math.round(Number(value) * 100) : 0;
+const labelFor = (labels, kind, key) => {
+  if (typeof labels?.[kind] === 'function') return labels[kind](key) || key;
+  const table = labels?.[kind === 'category' ? 'categories' : 'crops'];
+  return table?.[key] || labels?.[kind]?.[key] || key;
+};
+
+/** Pure per-crop breakdown over confirmed saved records already limited by the caller's filters. */
+export function cropBreakdown(records = [], labels = {}) {
+  const saved = records.filter((row) => confirmedSaved(row) && ['expense', 'income'].includes(row.type));
+  const grouped = new Map();
+  for (const row of saved) {
+    const crop = row.crop || 'other';
+    if (!grouped.has(crop)) grouped.set(crop, []);
+    grouped.get(crop).push(row);
+  }
+  const chronological = (a, b) => String(a.date || '').localeCompare(String(b.date || ''))
+    || Number(a.createdAt || 0) - Number(b.createdAt || 0) || String(a.id || '').localeCompare(String(b.id || ''));
+  const breakdowns = [...grouped.entries()].map(([crop, rows]) => {
+    const expenses = rows.filter((row) => row.type === 'expense').sort(chronological);
+    const income = rows.filter((row) => row.type === 'income').sort(chronological);
+    const categoryOrder = new Map();
+    const expenseItems = expenses.map((row) => {
+      const category = row.category || 'other';
+      const order = (categoryOrder.get(category) || 0) + 1;
+      categoryOrder.set(category, order);
+      return { id: row.id, crop, category, categoryLabel: labelFor(labels, 'category', category), order, amount: Number(row.amount), date: row.date, description: row.note || '', label: `${labelFor(labels, 'category', category)} ${order}` };
+    });
+    const incomeItems = income.map((row, index) => ({
+      id: row.id, crop, order: index + 1, amount: Number(row.amount), date: row.date,
+      description: row.note || '', quantity: row.quantity ?? null, unit: row.unit ?? null,
+      pricePerUnit: row.pricePerUnit ?? null, label: `${labels.sale || 'Sale'} ${index + 1}`,
+    }));
+    const expensePaise = expenses.reduce((sum, row) => sum + cents(row.amount), 0);
+    const incomePaise = income.reduce((sum, row) => sum + cents(row.amount), 0);
+    const categories = new Map();
+    for (const row of expenses) {
+      const category = row.category || 'other';
+      categories.set(category, (categories.get(category) || 0) + cents(row.amount));
+    }
+    const categoryTotals = [...categories.entries()].map(([category, value]) => ({
+      category, label: labelFor(labels, 'category', category), amount: value / 100,
+      percentage: expensePaise ? Math.round((value / expensePaise) * 100) : 0,
+    })).sort((a, b) => b.amount - a.amount || a.category.localeCompare(b.category));
+    return {
+      crop, cropLabel: labelFor(labels, 'crop', crop), expenseItems, incomeItems,
+      expenseTotal: expensePaise / 100, incomeTotal: incomePaise / 100,
+      difference: (incomePaise - expensePaise) / 100,
+      categoryTotals, largestCategory: categoryTotals[0] || null,
+    };
+  });
+  return breakdowns.sort((a, b) => b.expenseTotal - a.expenseTotal || a.crop.localeCompare(b.crop));
+}
 export function largestExpenseCategory(records = []) {
   const sums = new Map();
   for (const r of records) if (confirmed(r) && r.type === 'expense') sums.set(r.category || 'other', (sums.get(r.category || 'other') || 0) + (Number(r.amount) || 0));
