@@ -23,6 +23,7 @@ button.b.alt,label.b.alt{background:var(--earth)}button.b.no{background:var(--re
 button.b.big{min-height:64px;font-size:20px}button.b.photo{flex-direction:column;background:var(--g);border:3px solid var(--amber)}button.b.photo small{font-weight:400;font-size:16px}
 .linkbtn{background:none;border:0;color:var(--g);font:inherit;text-decoration:underline;min-height:48px;padding:0 6px;cursor:pointer}
 .fld{display:block;font-weight:700;margin:8px 0}.fld select,.fld input,.fld textarea,.ask textarea{display:block;width:100%;margin-top:4px;font:inherit;font-weight:400;min-height:52px;border-radius:12px;border:2px solid var(--g);padding:8px 10px;background:#fff}
+select,select option,select optgroup{font-family:inherit;font-size:18px;line-height:1.4}select option,select optgroup{padding:12px 10px}
 .ask textarea{margin:0 0 8px;resize:vertical}
 .answer .atext{font-size:19px}.tag{display:inline-block;background:#ffcc80;border-radius:8px;padding:2px 8px;font-size:16px}.tag.ai{background:#fff3cd;border:1px solid var(--amber);font-weight:700;margin-bottom:6px}
 .speechbar{display:flex;gap:6px;flex-wrap:wrap}.speechbar .b{flex:1 1 100px;margin:0;font-size:16px}
