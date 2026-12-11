@@ -1,1 +1,7 @@
-{"buildCommand":"npm run build","outputDirectory":"dist","functions":{"api/*.js":{"maxDuration":60},"api/plan.js":{"maxDuration":30}}}
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/*.js": { "maxDuration": 60 }
+  }
+}
