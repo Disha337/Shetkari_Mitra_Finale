@@ -113,9 +113,9 @@ describe('Gemini answers and failures', () => {
   });
   it('sends minimal crop context and no histories or finances for general questions', async () => {
     const ai = okAI(); const { a } = mk(ai, 'en');
-    const context = { today: '2026-12-10', season: 'rabi', location: 'Pune', crops: ['cotton', 'onion'], recentActivities: [{ crop: 'cotton', activity: 'irrigation', date: '2026-12-09', note: 'private' }, { crop: 'onion', activity: 'spray', date: '2026-12-08' }], recordedFinanceByCrop: { cotton: { income: 90000 } }, recentConversation: [{ text: 'private dialogue' }] };
+    const context = { today: '2026-12-10', season: 'rabi', location: 'Pune', weather: { location: 'Pune', savedMinutesAgo: 20, temperatureC: 25, rainChancePercent: 30, windKmh: 8 }, crops: ['cotton', 'onion'], recentActivities: [{ crop: 'cotton', activity: 'irrigation', date: '2026-12-09', note: 'private' }, { crop: 'onion', activity: 'spray', date: '2026-12-08' }], recordedFinanceByCrop: { cotton: { income: 90000 } }, recentConversation: [{ text: 'private dialogue' }] };
     await a.submit('What is the best way to improve cotton growth?', { context });
-    const cropContext = ai.ask.mock.calls[0][2]; expect(cropContext).toMatchObject({ crop: 'cotton', location: 'Pune' });
+    const cropContext = ai.ask.mock.calls[0][2]; expect(cropContext).toMatchObject({ crop: 'cotton', location: 'Pune', weather: { location: 'Pune', temperatureC: 25, rainChancePercent: 30 } });
     expect(cropContext.recentActivities).toHaveLength(1); expect(JSON.stringify(cropContext)).not.toMatch(/90000|private|onion/);
     ai.ask.mockClear(); await a.submit('How can I improve soil health?', { context });
     expect(ai.ask.mock.calls[0]).toEqual(['How can I improve soil health?', 'en']);

@@ -77,6 +77,14 @@ describe('/api/parse', () => {
     await run(parse, { text: 'How can I improve soil health?', language: 'en', context: { recordedFinanceByCrop: { cotton: { income: 99999 } }, recentActivities: [{ crop: 'cotton', activity: 'spray', note: 'private' }], recentConversation: [{ text: 'private chat' }] } }, f);
     const request = JSON.parse(f.mock.calls[0][1].body); expect(request.input).not.toMatch(/99999|private|recordedFinance|recentConversation/);
   });
+  it('scopes permitted weather and diary facts to the asked crop and excludes finance', async () => {
+    const f = vi.fn(async () => advisorGem({ answer: 'Check the leaves and ask a KVK.' }));
+    const context = { crop: 'onion', location: 'Pune', weather: { location: 'Pune', savedMinutesAgo: 22, temperatureC: 25, rainChancePercent: 40, windKmh: 8, fabricated: 'ignore' }, recentActivities: [{ crop: 'onion', activity: 'irrigation', date: '2026-12-09' }, { crop: 'cotton', activity: 'spraying', date: '2026-12-08' }], recordedFinanceByCrop: { onion: { income: 99999 } } };
+    await run(parse, { text: 'How are onion leaves?', language: 'en', context }, f);
+    const modelInput = JSON.parse(JSON.parse(f.mock.calls[0][1].body).input);
+    expect(modelInput.context).toMatchObject({ crop: 'onion', weather: { location: 'Pune', temperatureC: 25, rainChancePercent: 40, windKmh: 8 }, recentActivities: [{ crop: 'onion', activity: 'irrigation', date: '2026-12-09' }] });
+    expect(JSON.stringify(modelInput)).not.toMatch(/99999|cotton|fabricated/);
+  });
   it('requires the selected-language expert reminder, rejects extra JSON fields and unverified money amounts', async () => {
     const context = { today: '2026-12-10' };
     const good = await run(parse, { text: 'How should I scout?', language: 'en', context }, async () => advisorGem({ answer: 'Inspect several plants and ask your local KVK.' }));

@@ -31,6 +31,11 @@ function scopedContext(raw, text) {
     for (const key of ['today', 'season']) if (typeof raw[key] === 'string' && raw[key].length <= 40) context[key] = raw[key];
     context.crop = crop;
     if (typeof raw.location === 'string' && raw.location.length <= 100) context.location = raw.location;
+    if (raw.weather && typeof raw.weather === 'object' && !Array.isArray(raw.weather) && typeof raw.weather.location === 'string' && raw.weather.location.length <= 100) {
+      const weather = { location: raw.weather.location };
+      for (const key of ['savedMinutesAgo', 'temperatureC', 'rainChancePercent', 'windKmh']) if (Number.isFinite(raw.weather[key])) weather[key] = raw.weather[key];
+      context.weather = weather;
+    }
     context.recentActivities = (Array.isArray(raw.recentActivities) ? raw.recentActivities : [])
       .filter((row) => row?.crop === crop && typeof row.activity === 'string' && typeof row.date === 'string')
       .slice(0, 4).map((row) => ({ crop, activity: row.activity.slice(0, 40), date: row.date }));
