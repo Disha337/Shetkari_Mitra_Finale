@@ -20,6 +20,7 @@ export default {
   'home.diaryBtn': 'Farm diary', 'home.weatherBtn': 'See weather',
   'state.idle': 'Tap the mic to speak', 'state.listening': 'Listening…', 'state.processing': 'Understanding…', 'state.speaking': 'Speaking…',
   'home.heardEdit': 'Check what was heard, edit if needed, then press "Send".',
+  'home.answers': 'Answers', 'home.newConversation': 'New conversation', 'home.followUps': 'Follow-up questions', 'home.fullAnswerListen': 'Listen to the full answer', 'home.typeRetry': 'Type the question and try again',
   'home.noSpeech': 'This browser cannot recognise speech. Please use Android Chrome or type.',
   'home.memoryOnly': 'Entries will last only for this session (storage is off).',
   'speech.mute': 'Mute', 'speech.unmute': 'Unmute', 'speech.replay': 'Replay', 'speech.stop': 'Stop', 'speech.muted': 'Voice is muted; answers show as text only.',

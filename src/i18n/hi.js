@@ -20,6 +20,7 @@ export default {
   'home.diaryBtn': 'खेती डायरी', 'home.weatherBtn': 'मौसम देखें',
   'state.idle': 'बोलने के लिए माइक दबाएँ', 'state.listening': 'सुन रहा हूँ…', 'state.processing': 'समझ रहा हूँ…', 'state.speaking': 'बोल रहा हूँ…',
   'home.heardEdit': 'सुना हुआ वाक्य जाँचें, चाहें तो बदलें और "भेजें" दबाएँ।',
+  'home.answers': 'जवाब', 'home.newConversation': 'नई बातचीत', 'home.followUps': 'आगे के सवाल', 'home.fullAnswerListen': 'पूरा जवाब सुनें', 'home.typeRetry': 'सवाल लिखकर फिर कोशिश करें',
   'home.noSpeech': 'यह ब्राउज़र आवाज़ नहीं पहचानता। कृपया Android Chrome इस्तेमाल करें या लिखकर बताएँ।',
   'home.memoryOnly': 'एंट्रियाँ सिर्फ़ इस सत्र तक रहेंगी (स्टोरेज बंद है)।',
   'speech.mute': 'आवाज़ बंद', 'speech.unmute': 'आवाज़ चालू', 'speech.replay': 'फिर सुनें', 'speech.stop': 'रोकें', 'speech.muted': 'आवाज़ बंद है; उत्तर सिर्फ़ लिखा दिखेगा।',

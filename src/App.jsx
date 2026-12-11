@@ -10,6 +10,7 @@ import { listen, getSR, speech } from './lib/speech.js';
 import { getLocation, fetchWeather, lookupPlace, weatherView, loadWeatherCache, saveWeatherCache } from './lib/weather.js';
 import { getWeatherWorkForecast } from './lib/weatherWork.js';
 import { buildAdvisorContext, buildPhotoContext } from './lib/advisorContext.js';
+import { appendConversationPair } from './lib/conversation.js';
 import { createBackupPayload, restoreBackup } from './lib/backup.js';
 import { loadReminder, saveReminder, reminderDue, markShown, markOptOut } from './lib/reminder.js';
 import { t, loadLang, saveLang } from './i18n/index.js';
@@ -55,6 +56,7 @@ export default function App() {
   // ---- Home / question flow
   const [phase, setPhase] = useState('idle'); const [text, setText] = useState(''); const [interim, setInterim] = useState('');
   const [answer, setAnswer] = useState(null); const [noteKey, setNoteKey] = useState(''); const [secs, setSecs] = useState(0);
+  const [answerCards, setAnswerCards] = useState([]);
   const [pending, setPending] = useState(null); const [saving, setSaving] = useState(false); const [voiceNote, setVoiceNote] = useState(false);
   const [financeDraft, setFinanceDraft] = useState('');
   const stopRef = useRef(null); const alive = useRef(true); const awaiting = useRef(null); const voiceMode = useRef(false); const fails = useRef(0); const lastPrompt = useRef(''); const homeRequestId = useRef(0); const conversationRef = useRef([]);
@@ -80,7 +82,7 @@ export default function App() {
     setText(''); fails.current = 0;
     if (r.source === 'finance-entry') setFinanceDraft(r.transcript);
     const replyForHistory = r.source === 'plan' && r.reply?.crops ? (r.reply.crops.length ? tr('plan.spokenSummary', { crops: r.reply.crops.slice(0, 3).map((crop) => crop.name).join(', ') }) : tr('plan.noOptionsSpoken')) : typeof r.reply === 'string' ? (r.reply.startsWith('advisor.') ? tr(r.reply) : r.reply) : r.reply?.key ? tr(r.reply.key, { details: r.reply.details }) : '';
-    conversationRef.current = [...conversationRef.current, { role: 'farmer', text: String(raw).slice(0, 500) }, { role: 'assistant', text: replyForHistory.slice(0, 500) }].slice(-4);
+    conversationRef.current = appendConversationPair(conversationRef.current, raw, replyForHistory, 6);
     awaiting.current = r.awaiting || null;
     setPending(r.card?.pending ? { ...r.card.pending } : null);
     if (r.saved) { refresh(); setPending(null); }
@@ -97,6 +99,7 @@ export default function App() {
     else if (r.source === 'rule-fallback') ans = { kind: 'rule', text: r.reply || (r.unknown === 'noinfo' ? tr('ai.noInfo') : tr('ai.notFarm')), note: r.aiOff ? tr('ai.noKey') : '' };
     else ans = { kind: 'rule', text: r.code === 'saved' ? tr('diary.saved') : r.code === 'cancelled' ? tr('diary.cancelled') : typeof r.reply === 'string' && r.reply.startsWith('advisor.') ? tr(r.reply) : r.reply, ruleText: !r.code };
     setAnswer(ans);
+    setAnswerCards((cards) => [{ id: `${requestId}-${Date.now()}`, question: String(raw).trim(), answer: ans }, ...cards].slice(0, 6));
     if (r.action === 'weather') { setScreen('weather'); loadWeather(); }
     if (ans.kind === 'error') { setPhase('idle'); return; }
     // Rule-engine replies are Marathi text: speak them with the Marathi voice chain whatever the UI language.
@@ -115,7 +118,7 @@ export default function App() {
   }
   const onMic = () => { if (phase === 'listening') { stopRef.current?.(); setPhase('idle'); return; } voiceMode.current = true; speech.stop(); startListen(); };
   const onSend = (e) => { e?.preventDefault(); voiceMode.current = false; submit(text); };
-  const cancelAI = () => { homeRequestId.current++; ai.cancelAll?.(); assistant.resetAdvisor?.(); clearInterval(timer.current); setPhase('idle'); setAnswer({ kind: 'rule', text: tr('common.cancelled') }); };
+  const cancelAI = () => { homeRequestId.current++; ai.cancelAll?.(); assistant.resetAdvisor?.(); clearInterval(timer.current); setPhase('idle'); const cancelled = { kind: 'rule', text: tr('common.cancelled') }; setAnswer(cancelled); setAnswerCards((cards) => [{ id: `cancel-${Date.now()}`, question: lastPrompt.current, answer: cancelled }, ...cards].slice(0, 6)); };
   const retryAI = () => { if (lastPrompt.current) submit(lastPrompt.current); };
   const editPending = (patch) => { const r = flow.edit(patch); if (r) setPending({ ...r.pending }); };
   const savePending = () => { if (saving) return; setSaving(true); const r = flow.confirm(); setSaving(false);
@@ -184,7 +187,10 @@ export default function App() {
           <button type="submit" className="b" disabled={!text.trim() || phase === 'processing' || phase === 'ai'}>{tr('home.send')}</button>{phase === 'ai' && <button type="button" className="b light" onClick={cancelAI}>{tr('common.cancel')}</button>}</form>
         {voiceNote && <div className="banner" role="status">{tr('speech.noVoice')} <button type="button" className="linkbtn" onClick={() => { voiceNoteDismissed.current = true; setVoiceNote(false); }}>{tr('common.dismiss')}</button></div>}
         {speech.muted && <p className="small">{tr('speech.muted')}</p>}
-        {answer?.kind === 'plan' ? <CropPlanCard plan={answer.plan} summary={answer.text} tr={tr} lang={lang} /> : <AnswerCard answer={answer} tr={tr} lang={lang} />}{answer?.kind === 'error' && <button type="button" className="b light" onClick={retryAI}>{tr('common.retry')}</button>}
+        {answerCards.length > 0 && <div className="answer-history">
+          <div className="answer-history-head"><h3>{tr('home.answers')}</h3><button type="button" className="b light" onClick={() => { setAnswerCards([]); setAnswer(null); conversationRef.current = []; awaiting.current = null; assistant.resetAdvisor?.(); speech.stop(); }}>{tr('home.newConversation')}</button></div>
+          {answerCards.map((item) => <React.Fragment key={item.id}>{item.answer.kind === 'plan' ? <><p className="answer-question">{item.question}</p><CropPlanCard plan={item.answer.plan} summary={item.answer.text} tr={tr} lang={lang} /></> : <AnswerCard answer={item.answer} question={item.question} tr={tr} lang={lang} onFollowUp={(q) => { setText(q); setTimeout(() => { voiceMode.current = false; submit(q); }, 0); }} onFullAnswer={(spoken) => speakAnswer(spoken, false)} />}{item.answer.kind === 'error' && <div className="row"><button type="button" className="b light" onClick={retryAI}>{tr('common.retry')}</button><button type="button" className="b light" onClick={() => { setText(lastPrompt.current); inputRef.current?.focus(); }}>{tr('home.typeRetry')}</button></div>}</React.Fragment>)}
+        </div>}
         {answer?.kind === 'finance-handoff' && <button type="button" className="b" onClick={() => { setDiaryTab('ledger'); setScreen('diary'); }}>{tr('ledger.continueInDiary')}</button>}
         {pending && <ConfirmCard pending={pending} ready={flow.mode === 'confirm'} saving={saving} tr={tr} lang={lang} onEdit={editPending} onSave={savePending} onCancel={cancelPending} />}
         <button type="button" className="b big photo" onClick={() => setScreen('photo')}><span>📷 {tr('home.photoBtn')}</span><small>{tr('home.photoSub')}</small></button>

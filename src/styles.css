@@ -26,6 +26,7 @@ button.b.big{min-height:64px;font-size:20px}button.b.photo{flex-direction:column
 select,select option,select optgroup{font-family:inherit;font-size:18px;line-height:1.4}select option,select optgroup{padding:12px 10px}
 .ask textarea{margin:0 0 8px;resize:vertical}
 .answer .atext{font-size:19px}.tag{display:inline-block;background:#ffcc80;border-radius:8px;padding:2px 8px;font-size:16px}.tag.ai{background:#fff3cd;border:1px solid var(--amber);font-weight:700;margin-bottom:6px}
+.answer-history{display:grid;gap:1rem;margin-top:1rem}.answer-history-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}.answer-history-head h3{margin:0}.answer-question{font-weight:700;overflow-wrap:anywhere}.answer-followups{display:flex;flex-wrap:wrap;gap:.5rem;margin:.75rem 0}
 .speechbar{display:flex;gap:6px;flex-wrap:wrap}.speechbar .b{flex:1 1 100px;margin:0;font-size:16px}
 .entry{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #eee}.entry.col{flex-direction:column;align-items:stretch}.entry .row{margin:4px 0}
 .seg{display:flex;gap:6px;margin:8px 0}.seg button{flex:1;min-height:52px;border-radius:12px;border:2px solid var(--g);background:#fff;color:var(--g);font:inherit;font-weight:700;cursor:pointer}.seg button.on{background:var(--g);color:#fff}
