@@ -1,24 +1,40 @@
 import { totals } from './ledger.js';
+import { todayISO } from './dateUtils.js';
+
+const DEMO_TODAY = todayISO();
+const demoDate = (day) => `${DEMO_TODAY.slice(0, 7)}-${String(Math.min(day, Number(DEMO_TODAY.slice(8, 10)))).padStart(2, '0')}`;
 
 export const DEMO_DIARY = [
-  { crop: 'sugarcane', activity: 'irrigation', date: '2026-12-09' },
-  { crop: 'cotton', activity: 'inspection', date: '2026-12-08' },
-  { crop: 'maize', activity: 'inspection', date: '2026-12-07' },
-  { crop: 'jowar', activity: 'weeding', date: '2026-12-06' },
-  { crop: 'wheat', activity: 'sowing', date: '2026-12-05' },
-  { crop: 'vegetable', activity: 'irrigation', date: '2026-12-04' },
+  { crop: 'onion', activity: 'irrigation', date: demoDate(10), note: 'डेमो नोंद' },
+  { crop: 'onion', activity: 'inspection', date: demoDate(7), note: 'डेमो नोंद' },
+  { crop: 'sugarcane', activity: 'irrigation', date: demoDate(9), note: 'डेमो नोंद' },
+  { crop: 'sugarcane', activity: 'inspection', date: demoDate(6), note: 'डेमो नोंद' },
+  { crop: 'cotton', activity: 'irrigation', date: demoDate(8), note: 'डेमो नोंद' },
+  { crop: 'cotton', activity: 'inspection', date: demoDate(5), note: 'डेमो नोंद' },
 ];
 
 export const DEMO_LEDGER = [
-  { type: 'expense', crop: 'sugarcane', category: 'fertilizer', amount: 2000, date: '2026-12-09', note: 'खत' },
-  { type: 'expense', crop: 'cotton', category: 'labour', amount: 1500, date: '2026-12-08', note: 'मजुरी' },
-  { type: 'expense', crop: 'maize', category: 'seeds', amount: 1200, date: '2026-12-07', note: 'बियाणे' },
-  { type: 'expense', crop: 'onion', category: 'irrigation', amount: 800, date: '2026-12-06', note: 'पाणीपट्टी' },
-  { type: 'expense', crop: 'cotton', category: 'transport', amount: 500, date: '2026-12-05', note: 'वाहतूक' },
-  { type: 'income', crop: 'sugarcane', category: 'crop_sale', amount: 25000, date: '2026-12-09', note: 'पीक विक्री' },
-  { type: 'income', crop: 'cotton', category: 'crop_sale', amount: 18000, date: '2026-12-08', note: 'पीक विक्री' },
-  { type: 'income', crop: 'maize', category: 'crop_sale', amount: 12000, date: '2026-12-07', note: 'पीक विक्री' },
-  { type: 'income', crop: 'onion', category: 'crop_sale', amount: 3000, date: '2026-12-05', note: 'कांदा विक्री' },
+  { type: 'expense', crop: 'onion', category: 'seeds', amount: 1500, date: demoDate(1), note: 'डेमो — बियाणे' },
+  { type: 'expense', crop: 'onion', category: 'labour', amount: 5000, date: demoDate(2), note: 'डेमो — मजुरी' },
+  { type: 'expense', crop: 'onion', category: 'fertilizer', amount: 3400, date: demoDate(3), note: 'डेमो — खत' },
+  { type: 'expense', crop: 'onion', category: 'pesticide', amount: 2200, date: demoDate(4), note: 'डेमो — फवारणी १' },
+  { type: 'expense', crop: 'onion', category: 'pesticide', amount: 1800, date: demoDate(8), note: 'डेमो — फवारणी २' },
+  { type: 'income', crop: 'onion', category: 'crop_sale', amount: 18000, date: demoDate(9), note: 'डेमो — कांदा विक्री १', quantity: 6, unit: 'quintal', pricePerUnit: 3000 },
+  { type: 'income', crop: 'onion', category: 'crop_sale', amount: 22500, date: demoDate(10), note: 'डेमो — कांदा विक्री २', quantity: 9, unit: 'quintal', pricePerUnit: 2500 },
+  { type: 'expense', crop: 'sugarcane', category: 'seeds', amount: 2800, date: demoDate(1), note: 'डेमो — बेणे' },
+  { type: 'expense', crop: 'sugarcane', category: 'labour', amount: 8000, date: demoDate(2), note: 'डेमो — मजुरी' },
+  { type: 'expense', crop: 'sugarcane', category: 'fertilizer', amount: 6500, date: demoDate(3), note: 'डेमो — खत' },
+  { type: 'expense', crop: 'sugarcane', category: 'pesticide', amount: 1800, date: demoDate(4), note: 'डेमो — फवारणी १' },
+  { type: 'expense', crop: 'sugarcane', category: 'pesticide', amount: 1900, date: demoDate(8), note: 'डेमो — फवारणी २' },
+  { type: 'income', crop: 'sugarcane', category: 'crop_sale', amount: 30000, date: demoDate(9), note: 'डेमो — ऊस विक्री १', quantity: 10, unit: 'tonne', pricePerUnit: 3000 },
+  { type: 'income', crop: 'sugarcane', category: 'crop_sale', amount: 22500, date: demoDate(10), note: 'डेमो — ऊस विक्री २', quantity: 7.5, unit: 'tonne', pricePerUnit: 3000 },
+  { type: 'expense', crop: 'cotton', category: 'seeds', amount: 2200, date: demoDate(1), note: 'डेमो — बियाणे' },
+  { type: 'expense', crop: 'cotton', category: 'labour', amount: 6000, date: demoDate(2), note: 'डेमो — मजुरी' },
+  { type: 'expense', crop: 'cotton', category: 'fertilizer', amount: 4600, date: demoDate(3), note: 'डेमो — खत' },
+  { type: 'expense', crop: 'cotton', category: 'pesticide', amount: 2400, date: demoDate(4), note: 'डेमो — फवारणी १' },
+  { type: 'expense', crop: 'cotton', category: 'pesticide', amount: 2600, date: demoDate(8), note: 'डेमो — फवारणी २' },
+  { type: 'income', crop: 'cotton', category: 'crop_sale', amount: 24000, date: demoDate(9), note: 'डेमो — कापूस विक्री १', quantity: 8, unit: 'quintal', pricePerUnit: 3000 },
+  { type: 'income', crop: 'cotton', category: 'crop_sale', amount: 21000, date: demoDate(10), note: 'डेमो — कापूस विक्री २', quantity: 7, unit: 'quintal', pricePerUnit: 3000 },
 ];
 
 export function loadDemoData(store, ledger) {
