@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import parse, { validateAdvisorAnswer } from '../../api/parse.js';
+import parse, { validateAdvisorAnswer, isLiveInformationQuestion } from '../../api/parse.js';
 import entry from '../../api/entry.js';
 import weatherAnswer from '../../api/weather-answer.js';
 import plan, { buildOnionEvidence } from '../../api/plan.js';
@@ -45,6 +45,16 @@ describe('Gemini request shape (mocked network only)', () => {
   });
 });
 describe('/api/parse', () => {
+  it.each([
+    ['en', 'What is the current mandi rate for onion?', 'current scheme'],
+    ['mr', 'आजचा कांद्याचा बाजारभाव काय आहे?', 'थेट वेब पडताळणी'],
+    ['hi', 'आज प्याज का मंडी भाव क्या है?', 'लाइव वेब जाँच'],
+  ])('does not invent live facts or sources for unavailable grounding (%s)', async (language, question, expected) => {
+    expect(isLiveInformationQuestion(question)).toBe(true);
+    const f = vi.fn(); const r = await run(parse, { text: question, language }, f);
+    expect(r.code).toBe(200); expect(r.body.liveVerificationUnavailable).toBe(true); expect(r.body.answer).toContain(expected); expect(f).not.toHaveBeenCalled();
+    expect(r.body.answer).not.toMatch(/https?:\/\//);
+  });
   it('validates and returns the strict structured answer and capped follow-up list', async () => {
     const payload = { summary: 'Observe the crop and note how symptoms change.', sections: [{ heading: 'Field checks', points: ['Inspect several plants.', 'Record the affected area.'] }, { heading: 'When to consult', points: ['Ask a local KVK for confirmation.'] }], followUps: ['What stage is the crop at?', 'How much of the field is affected?'], needsClarification: null };
     const f = vi.fn(async () => advisorGem({ answer: payload.summary, ...payload }));

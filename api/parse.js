@@ -23,6 +23,14 @@ export function validateAdvisorAnswer(answer, advisoryEntries = []) {
   return true;
 }
 
+export function isLiveInformationQuestion(text) {
+  const value = String(text || '');
+  return /\b(?:current|today|latest|live|as of now|mandi rate|market price today|scheme.{0,35}(?:open|current|latest|available|application)|application window)\b/iu.test(value)
+    || /(?:आजचा|आजचे|आजची|सध्याचा|सध्याचे|ताजा|ताजी|चालू|बाजारभाव|मंडी भाव|योजना.{0,35}(?:चालू|अर्ज|सुरू|उपलब्ध)|अर्ज.{0,20}(?:सुरू|चालू))/u.test(value)
+    || /(?:आज का|आज की|वर्तमान|ताज़ा|ताजा|चालू|बाज़ार भाव|बाजार भाव|मंडी भाव|योजना.{0,35}(?:चालू|आवेदन|शुरू|उपलब्ध)|आवेदन.{0,20}(?:शुरू|चालू))/u.test(value);
+}
+
+
 function scopedContext(raw, text) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const crop = cropIdFromName(text) || (typeof raw.crop === 'string' ? cropIdFromName(raw.crop) : null);
@@ -56,6 +64,12 @@ export default async function handler(req, res, deps = {}) {
     if (!contextJson || contextJson.length > 9000) return send(res, 413, { ok: false, error: 'context_too_large' });
   }
   if (!text) return send(res, 400, { ok: false, error: 'empty' });
+  // Grounding cannot be enabled here without changing the protected Gemini request wrapper and citation parser.
+  // Return an explicit no-live-verification answer for time-sensitive facts; never fabricate citations.
+  if (isLiveInformationQuestion(text)) {
+    const message = t(lang, 'ai.liveVerificationUnavailable');
+    return send(res, 200, { ok: true, answer: message, structuredAnswer: { summary: message, sections: [], followUps: [], needsClarification: null }, liveVerificationUnavailable: true });
+  }
   // Send only agronomic observations and non-chemical steps. Legacy chemical fields
   // and verification flags are deliberately stripped at this boundary.
   const matchedAdvisories = matchAdvisories(text).map(({ crop, problem, symptoms, stageNotes, nonChemicalSteps }) => ({ crop, problem, symptoms, stageNotes, nonChemicalSteps }));
