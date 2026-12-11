@@ -3,7 +3,7 @@ import { ACTIVITIES, CROPS } from './parser.js';
 export const BACKUP_FORMAT = 'shetkari-mitra-backup';
 export const MAX_BACKUP_CHARS = 5_000_000;
 const DIARY_KEYS = new Set(['id', 'crop', 'activity', 'date', 'ordinal', 'note', 'sample', 'createdAt']);
-const LEDGER_KEYS = new Set(['id', 'type', 'amount', 'note', 'date', 'crop', 'category', 'confirmed', 'sample', 'status', 'createdAt']);
+const LEDGER_KEYS = new Set(['id', 'type', 'amount', 'note', 'date', 'crop', 'category', 'confirmed', 'sample', 'status', 'createdAt', 'quantity', 'unit', 'pricePerUnit']);
 const LEDGER_CROPS = new Set(['cotton', 'sugarcane', 'maize', 'jowar', 'wheat', 'soybean', 'onion', 'tomato', 'brinjal', 'vegetable', 'other']);
 const EXPENSE_CATEGORIES = new Set(['seeds', 'fertilizer', 'pesticide', 'labour', 'irrigation', 'transport', 'machinery', 'fuel', 'other']);
 const INCOME_CATEGORIES = new Set(['crop_sale', 'other']);
@@ -18,7 +18,7 @@ export function createBackupPayload(store, ledger, exportedAt = new Date().toISO
   return {
     format: BACKUP_FORMAT, version: 1, exportedAt,
     diary: diary.map(({ id, crop, activity, date, ordinal = null, note = '', createdAt }) => ({ id, crop, activity, date, ordinal, note, ...(Number.isFinite(createdAt) ? { createdAt } : {}) })),
-    ledger: finances.map(({ id, type, amount, note = '', date, crop = 'other', category = 'other', confirmed, createdAt }) => ({ id, type, amount, note, date, crop, category, confirmed, ...(Number.isFinite(createdAt) ? { createdAt } : {}) })),
+    ledger: finances.map(({ id, type, amount, note = '', date, crop = 'other', category = 'other', confirmed, createdAt, quantity, unit, pricePerUnit }) => ({ id, type, amount, note, date, crop, category, confirmed, ...(Number.isFinite(createdAt) ? { createdAt } : {}), ...(Number.isFinite(quantity) ? { quantity } : {}), ...(typeof unit === 'string' ? { unit } : {}), ...(Number.isFinite(pricePerUnit) ? { pricePerUnit } : {}) })),
   };
 }
 
@@ -31,7 +31,7 @@ export function validateBackupData(value) {
     diaryIds.add(row.id);
   }
   for (const row of value.ledger) {
-    if (!onlyKeys(row, LEDGER_KEYS) || !validId(row.id) || ledgerIds.has(row.id) || row.sample === true || row.confirmed !== true || (row.status !== undefined && row.status !== 'confirmed') || !['expense', 'income'].includes(row.type) || !Number.isFinite(row.amount) || row.amount <= 0 || row.amount > 1_000_000_000_000 || !validDate(row.date) || !LEDGER_CROPS.has(row.crop) || !validNote(row.note ?? '', 80) || (row.createdAt !== undefined && (!Number.isFinite(row.createdAt) || row.createdAt < 0))) return { ok: false, error: 'ledger_record' };
+    if (!onlyKeys(row, LEDGER_KEYS) || !validId(row.id) || ledgerIds.has(row.id) || row.sample === true || row.confirmed !== true || (row.status !== undefined && row.status !== 'confirmed') || !['expense', 'income'].includes(row.type) || !Number.isFinite(row.amount) || row.amount <= 0 || row.amount > 1_000_000_000_000 || !validDate(row.date) || !LEDGER_CROPS.has(row.crop) || !validNote(row.note ?? '', 80) || (row.createdAt !== undefined && (!Number.isFinite(row.createdAt) || row.createdAt < 0)) || (row.quantity !== undefined && (!Number.isFinite(row.quantity) || row.quantity <= 0 || row.quantity > 1_000_000_000)) || (row.unit !== undefined && (typeof row.unit !== 'string' || row.unit.length > 24)) || (row.pricePerUnit !== undefined && (!Number.isFinite(row.pricePerUnit) || row.pricePerUnit <= 0 || row.pricePerUnit > 1_000_000_000)) || (row.type !== 'income' && (row.quantity !== undefined || row.unit !== undefined || row.pricePerUnit !== undefined))) return { ok: false, error: 'ledger_record' };
     if (!(row.type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).has(row.category)) return { ok: false, error: 'ledger_category' };
     ledgerIds.add(row.id);
   }

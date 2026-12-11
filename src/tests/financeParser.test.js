@@ -33,6 +33,16 @@ describe('local financial extraction (no network)', () => {
     expect(parseLedgerText('खतासाठी खर्च झाला', TODAY)).toMatchObject({ amount: null, missing: ['amount', 'crop'] });
     expect(parseLocalAmount('आज कांद्याचे बियाणे आणले')).toBeNull();
   });
+  it('parses the requested spray expenses and onion sale locally before any AI fallback', () => {
+    expect(parseLedgerText('आज कांद्याच्या पहिल्या फवारणीसाठी 4,000 रुपये खर्च झाले', TODAY)).toMatchObject({ type: 'expense', amount: 4000, crop: 'onion', category: 'pesticide' });
+    expect(parseLedgerText('आज कांद्याच्या दुसऱ्या फवारणीसाठी 2,500 रुपये खर्च झाले', TODAY)).toMatchObject({ type: 'expense', amount: 2500, crop: 'onion', category: 'pesticide' });
+    expect(parseLedgerText('आज कांद्याची दुसरी विक्री 45,000 रुपयांना झाली', TODAY)).toMatchObject({ type: 'income', amount: 45000, crop: 'onion', category: 'crop_sale' });
+  });
+  it('computes a sale total only from explicit quantity and per-unit price and flags an explicit mismatch', () => {
+    expect(parseLedgerText('आज कांद्याची 10 क्विंटल विक्री 3,000 रुपये प्रति क्विंटल दराने झाली', TODAY)).toMatchObject({ type: 'income', amount: 30000, quantity: 10, unit: 'quintal', pricePerUnit: 3000, amountMismatch: false });
+    expect(parseLedgerText('आज कांद्याची 10 क्विंटल विक्री 3,000 रुपये प्रति क्विंटल दराने झाली, एकूण 35,000 रुपये', TODAY)).toMatchObject({ amount: 30000, amountMismatch: true, statedAmount: 35000 });
+    expect(parseLedgerText('आज कांदा विकून पैसे मिळाले', TODAY)).toMatchObject({ amount: null, missing: ['amount'] });
+  });
   it('does not save financial text without an amount and handles missing date as unspoken', () => {
     expect(parseLedgerText('खतासाठी खर्च झाला', TODAY)).toMatchObject({ amount: null, missing: ['amount', 'crop'], date: TODAY, dateFound: false });
     expect(parseLocalAmount('गेल्या २ दिवसांपूर्वी काम केले')).toBeNull();

@@ -6,7 +6,7 @@ import { createLedger, DEMO_LEDGER_KEY } from '../lib/ledger.js';
 const memory = () => { const data = new Map(); return { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => data.set(key, value), removeItem: (key) => data.delete(key), data }; };
 const goodBackup = () => ({ format: BACKUP_FORMAT, version: 1, exportedAt: '2026-12-10T00:00:00.000Z',
   diary: [{ id: 'diary-1', crop: 'onion', activity: 'irrigation', date: '2026-12-09', ordinal: null, note: 'Irrigated', createdAt: 10 }],
-  ledger: [{ id: 'ledger-1', type: 'expense', amount: 25000, note: 'Fertilizer', date: '2026-12-09', crop: 'onion', category: 'fertilizer', confirmed: true, createdAt: 11 }],
+  ledger: [{ id: 'ledger-1', type: 'income', amount: 30000, note: 'Onion sale', date: '2026-12-09', crop: 'onion', category: 'crop_sale', confirmed: true, quantity: 10, unit: 'quintal', pricePerUnit: 3000, createdAt: 11 }],
 });
 
 describe('local record backup and restore', () => {
@@ -29,7 +29,7 @@ describe('local record backup and restore', () => {
       { ledger: [{ ...goodBackup().ledger[0], confirmed: false }] },
       { ledger: [{ ...goodBackup().ledger[0], status: 'pending' }] },
       { diary: [{ ...goodBackup().diary[0], date: '2026-02-31' }] },
-      { ledger: [{ ...goodBackup().ledger[0], category: 'crop_sale' }] },
+      { ledger: [{ ...goodBackup().ledger[0], category: 'fertilizer' }] },
     ]) expect(parseBackupText(JSON.stringify({ ...goodBackup(), ...patch })).ok).toBe(false);
   });
 
@@ -47,7 +47,7 @@ describe('local record backup and restore', () => {
     expect(store.list()[0].crop).toBe('cotton'); expect(ledger.list()[0].amount).toBe(800);
     expect(restoreBackup(backup, { store, ledger, confirmed: true })).toMatchObject({ ok: true, restored: { diary: 1, ledger: 1 } });
     expect(store.list()[0]).toMatchObject({ id: 'diary-1', crop: 'onion', sample: false });
-    expect(ledger.list()[0]).toMatchObject({ id: 'ledger-1', amount: 25000, confirmed: true, sample: false });
+    expect(ledger.list()[0]).toMatchObject({ id: 'ledger-1', amount: 30000, confirmed: true, sample: false, quantity: 10, unit: 'quintal', pricePerUnit: 3000 });
     expect(demoStore.list()).toHaveLength(1); expect(demoLedger.list()).toHaveLength(1);
     expect(demoStore.replaceAll(backup.diary)).toBe(false); expect(demoLedger.replaceAll(backup.ledger)).toBe(false);
   });

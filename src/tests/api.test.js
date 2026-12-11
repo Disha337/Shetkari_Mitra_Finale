@@ -132,16 +132,16 @@ describe('/api/parse', () => {
   it('safety: unsafe dose and mixing advice is rejected rather than partially cleaned', async () => { const r = await run(parse, { text: 'q', language: 'en' }, async () => gem({ answer: 'Mix 20 ml per litre of water.' })); expect(r.code).toBe(502); expect(r.body.error).toBe('unsafe_response'); expect(JSON.stringify(r.body)).not.toMatch(/20 ml/); });
 });
 describe('/api/entry (mocked Gemini extraction only)', () => {
-  const good = { kind: 'expense', crop: 'onion', category: 'seeds', amount_inr: 1500, date_offset_days: 0, confidence: 1.2 };
+  const good = { kind: 'expense', crop: 'onion', category: 'seeds', amount_inr: 1500, quantity: null, unit: null, price_per_unit_inr: null, date_offset_days: 0, confidence: 1.2 };
   it('returns a validated extraction with clamped confidence for farmer confirmation', async () => {
     const r = await run(entry, { text: 'आज कांदा बियाणे पंधराशे रुपये', language: 'mr' }, async () => gem(good));
     expect(r.code).toBe(200); expect(r.body.result).toEqual({ ...good, confidence: 1 });
   });
-  it.each(['not json', { kind: 'expense', crop: 3, category: 'seeds', amount_inr: 10, date_offset_days: 0, confidence: 0.8 }, { kind: 'expense', crop: 'onion', category: 'seeds', amount_inr: -1, date_offset_days: 0, confidence: 0.8 }])('rejects malformed provider output %j', async (value) => {
+  it.each(['not json', { ...good, crop: 3 }, { ...good, amount_inr: -1 }, { ...good, quantity: 2, unit: null, price_per_unit_inr: 10 }])('rejects malformed provider output %j', async (value) => {
     expect((await run(entry, { text: 'q' }, async () => gem(value))).code).toBe(502);
   });
   it('keeps unclear or missing fields null and does not invent them', async () => {
-    const unclear = { kind: 'unclear', crop: null, category: null, amount_inr: null, date_offset_days: null, confidence: 0.1 };
+    const unclear = { kind: 'unclear', crop: null, category: null, amount_inr: null, quantity: null, unit: null, price_per_unit_inr: null, date_offset_days: null, confidence: 0.1 };
     expect((await run(entry, { text: 'q' }, async () => gem(unclear))).body.result).toEqual(unclear);
   });
   it('clamps confidence and date offsets to safe ranges', async () => {

@@ -21,10 +21,32 @@ const CROP_WORDS = {
 const EXPENSE = ['खर्च', 'खरेदी', 'आणले', 'घेतले', 'paid', 'spent', 'bought', 'purchase', 'expense', 'खरीदा', 'खरीदी', 'खर्चे'];
 const INCOME = ['मिळाले', 'मिळाली', 'विकून', 'विक्री', 'उत्पन्न', 'sale', 'sold', 'received', 'income', 'बेचा', 'मिले', 'आमदनी'];
 const CATEGORIES = {
-  seeds: ['बियाणे', 'बियाण', 'बीज', 'seeds', 'seed'], fertilizer: ['खत', 'उर्वरक', 'fertilizer', 'खाद'], pesticide: ['कीटकनाशक', 'औषध', 'फवारणीचे औषध', 'pesticide'],
+  seeds: ['बियाणे', 'बियाण', 'बीज', 'seeds', 'seed'], fertilizer: ['खत', 'उर्वरक', 'fertilizer', 'खाद'], pesticide: ['कीटकनाशक', 'औषध', 'फवारणीचे औषध', 'फवारणी', 'फवारण्यासाठी', 'spray', 'spraying', 'pesticide'],
   labour: ['मजूर', 'मजुर', 'मजुरी', 'कामगार', 'मजदूर', 'labour', 'labor', 'wages'], irrigation: ['पाणीपट्टी', 'सिंचन', 'irrigation'], transport: ['वाहतूक', 'भाडे', 'transport'], machinery: ['यंत्र', 'ट्रॅक्टर', 'मशीन', 'machinery'], fuel: ['इंधन', 'डिझेल', 'पेट्रोल', 'fuel', 'diesel'],
 };
 const contains = (s, words) => words.some((w) => s.includes(w));
+
+const SALE_UNITS = [
+  ['क्विंटल', 'quintal'], ['किलो', 'kg'], ['किलोग्रॅम', 'kg'], ['किलोग्राम', 'kg'], ['kg', 'kg'],
+  ['टन', 'tonne'], ['tonnes', 'tonne'], ['ton', 'tonne'], ['गोणी', 'bag'], ['बॅग', 'bag'], ['bags', 'bag'], ['bag', 'bag'],
+];
+function saleDetails(text) {
+  const s = normalize(text);
+  for (const [word, unit] of SALE_UNITS) {
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const qtyMatch = s.match(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*${escaped}`, 'u'));
+    if (!qtyMatch) continue;
+    const priceMatch = s.match(new RegExp(`(\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\s*(?:रुपये?|रु|rs|inr)?\\s*(?:प्रति|per)\\s*${escaped}`, 'u'));
+    if (!priceMatch) continue;
+    const quantity = Number(qtyMatch[1]); const pricePerUnit = Number(priceMatch[1].replaceAll(',', ''));
+    if (!(quantity > 0 && pricePerUnit > 0)) continue;
+    const amount = Math.round(quantity * pricePerUnit * 100) / 100;
+    const explicitTotalMatch = s.match(/(?:एकूण|कुल|total)\s*(\d[\d,]*(?:\.\d+)?)\s*(?:रुपये?|रु|rs|inr)/u);
+    const explicitTotal = explicitTotalMatch ? Number(explicitTotalMatch[1].replaceAll(',', '')) : null;
+    return { quantity, unit, pricePerUnit, amount, amountMismatch: explicitTotal !== null && Math.round(explicitTotal * 100) !== Math.round(amount * 100), statedAmount: explicitTotal };
+  }
+  return null;
+}
 
 export function parseLocalAmount(text) {
   const s = normalize(text);
@@ -70,13 +92,15 @@ export function parseLedgerText(text, today) {
   if (!isIncome && !isExpense) return null;
   // A sale or explicit receipt is income even when the sentence also mentions a transaction verb.
   const type = isIncome ? 'income' : 'expense';
+  const sale = type === 'income' ? saleDetails(s) : null;
   const crop = Object.entries(CROP_WORDS).find(([, words]) => contains(s, words))?.[0] || null;
   const category = type === 'income'
     ? (contains(s, ['विक्री', 'विकून', 'sale', 'sold', 'बेचा']) ? 'crop_sale' : 'other')
     : (Object.entries(CATEGORIES).find(([, words]) => contains(s, words))?.[0] || 'other');
   const { date, found: dateFound } = parseDate(s.split(' '), today);
-  const missing = [...(!amount ? ['amount'] : []), ...(!crop ? ['crop'] : [])];
-  return { type, amount, crop, category, date, dateFound, note: String(text).trim().slice(0, 120), sourceText: String(text).trim().slice(0, 300), confidence: amount ? (crop ? 0.9 : 0.65) : 0.45, missing };
+  const finalAmount = sale?.amount ?? amount;
+  const missing = [...(!finalAmount ? ['amount'] : []), ...(!crop ? ['crop'] : [])];
+  return { type, amount: finalAmount, ...(sale ? { quantity: sale.quantity, unit: sale.unit, pricePerUnit: sale.pricePerUnit, amountMismatch: sale.amountMismatch, ...(sale.statedAmount !== null ? { statedAmount: sale.statedAmount } : {}) } : {}), crop, category, date, dateFound, note: String(text).trim().slice(0, 120), sourceText: String(text).trim().slice(0, 300), confidence: finalAmount ? (crop ? 0.9 : 0.65) : 0.45, missing };
 }
 
 const ENTRY_STATEMENT = /(?:खर्च\s*(?:झाले|झाला|केले|केला|पडले|पडला|हुए|हुआ|किया|किए)|मिळाले|मिळाली|विकून|विकले|बेचकर|मिले|प्राप्त\s*हुए|spent|paid|bought|received|sold|was\s+paid|was\s+spent|sale\s+income)/iu;

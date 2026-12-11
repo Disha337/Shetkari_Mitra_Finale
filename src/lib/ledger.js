@@ -15,13 +15,13 @@ export function createLedger(ls, key = KEY) {
   const write = (a) => { if (!ok) { mem = a; return false; } try { ls.setItem(key, JSON.stringify(a)); return true; } catch { ok = false; mem = a; return false; } };
   return {
     list: read,
-    add({ type, amount, note = '', date, crop = 'other', category = 'other', confirmed = true, sample = false }) {
+    add({ type, amount, note = '', date, crop = 'other', category = 'other', confirmed = true, sample = false, quantity, unit, pricePerUnit }) {
       const n = Number(amount);
       if (!['expense', 'income'].includes(type) || !Number.isFinite(n) || n <= 0 || n > 1_000_000_000_000 || !/^\d{4}-\d{2}-\d{2}$/.test(date || '') || confirmed !== true) return null;
       crop = CROPS.has(crop) ? crop : 'other';
       const validCategory = type === 'income' ? new Set(['crop_sale', 'other']) : EXPENSE_CATEGORIES;
       category = validCategory.has(category) ? category : 'other';
-      const rec = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, type, amount: Math.round(n * 100) / 100, note: String(note).trim().slice(0, 80), date, crop, category, confirmed: !!confirmed, sample: !!sample, createdAt: Date.now() };
+      const rec = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, type, amount: Math.round(n * 100) / 100, note: String(note).trim().slice(0, 80), date, crop, category, confirmed: !!confirmed, sample: !!sample, ...(type === 'income' && Number.isFinite(Number(quantity)) && Number(quantity) > 0 ? { quantity: Number(quantity), ...(typeof unit === 'string' && unit.length <= 24 ? { unit } : {}) } : {}), ...(type === 'income' && Number.isFinite(Number(pricePerUnit)) && Number(pricePerUnit) > 0 ? { pricePerUnit: Number(pricePerUnit) } : {}), createdAt: Date.now() };
       write([...read(), rec]); return rec;
     },
     replaceAll(records) {
@@ -37,7 +37,8 @@ export function createLedger(ls, key = KEY) {
       const crops = new Set(['cotton', 'sugarcane', 'maize', 'jowar', 'wheat', 'soybean', 'onion', 'tomato', 'brinjal', 'vegetable', 'other']);
       const expenses = new Set(['seeds', 'fertilizer', 'pesticide', 'labour', 'irrigation', 'transport', 'machinery', 'fuel', 'other']);
       const categorySet = type === 'income' ? new Set(['crop_sale', 'other']) : expenses;
-      records[index] = { ...current, type, amount: Math.round(amount * 100) / 100, date, crop: crops.has(patch.crop) ? patch.crop : (patch.crop === undefined ? current.crop : 'other'), category: categorySet.has(patch.category) ? patch.category : (patch.category === undefined ? current.category : 'other'), note: String(patch.note ?? current.note).trim().slice(0, 80), confirmed: true };
+      const saleFields = type === 'income' ? { quantity: patch.quantity === undefined ? current.quantity : (Number(patch.quantity) > 0 ? Number(patch.quantity) : undefined), unit: patch.unit === undefined ? current.unit : String(patch.unit).slice(0, 24), pricePerUnit: patch.pricePerUnit === undefined ? current.pricePerUnit : (Number(patch.pricePerUnit) > 0 ? Number(patch.pricePerUnit) : undefined) } : {};
+      records[index] = { ...current, type, amount: Math.round(amount * 100) / 100, date, crop: crops.has(patch.crop) ? patch.crop : (patch.crop === undefined ? current.crop : 'other'), category: categorySet.has(patch.category) ? patch.category : (patch.category === undefined ? current.category : 'other'), note: String(patch.note ?? current.note).trim().slice(0, 80), confirmed: true, ...saleFields };
       write(records); return records[index];
     },
     remove(id) { const a = read(); const n = a.filter((r) => r.id !== id); if (n.length === a.length) return false; write(n); return true; },
