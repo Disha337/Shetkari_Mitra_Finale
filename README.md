@@ -2,7 +2,7 @@
 
 *तुमच्या भाषेत, तुमच्या शेतीसाठी.* A Marathi-first, voice-first farming companion built by a farmer's daughter for the Scaler x Wispr "India Runs on Voice" hackathon. Built with React, Vite, plain JavaScript/CSS, localStorage, Open-Meteo and optional server-side Gemini API functions.
 
-**Live demo:** https://shetkari-mitra-seven.vercel.app/ [update if the final link differs]
+**Live demo:** (https://shetkari-mitra-finale-mu.vercel.app/) [update if the final link differs]
 **Sample data for a quick look:** add `?demo=1` to the link. It loads clearly marked sample records (onion, sugarcane, cotton) and can be removed from Settings.
 
 ## Main features
