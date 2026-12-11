@@ -68,10 +68,10 @@ describe('other screens render', () => {
     const a = renderToString(<DiaryScreen {...p} tab="entries" />); expect(a).toContain(tr('diary.tabLedger')); expect(a).not.toContain(tr('ledger.khata'));
     const b = renderToString(<DiaryScreen {...p} tab="ledger" />); expect(b).toContain(tr('ledger.khata')); expect(b).toContain('₹500');
   });
-  it('finance screen shows numerical summaries, crop-wise text and a collapsed manual form without graphs', () => {
+  it('finance screen shows recorded crop comparisons, chart text alternatives, and a collapsed manual form', () => {
     const store = createStore({ getItem: () => null, setItem() {}, removeItem() {} }); const ledger = createLedger({ getItem: () => null, setItem() {}, removeItem() {} });
     const p = { entries: [], store, ledger, ledgerRecs: [{ id: '1', type: 'expense', amount: 2000, crop: 'sugarcane', category: 'fertilizer', date: '2026-12-09', confirmed: true }, { id: '2', type: 'income', amount: 3000, crop: 'sugarcane', category: 'crop_sale', date: '2026-12-09', confirmed: true }], refresh: noop, refreshLedger: noop, tr, lang: 'mr', setTab: noop };
-    const h = renderToString(<DiaryScreen {...p} tab="ledger" />); expect(h).not.toContain(tr('ledger.periodSummaries')); expect(h).toContain(tr('ledger.cropBreakdown')); expect(h).not.toContain('<svg');
+    const h = renderToString(<DiaryScreen {...p} tab="ledger" />); expect(h).not.toContain(tr('ledger.periodSummaries')); expect(h).toContain(tr('ledger.cropBreakdown')); expect(h).toContain('role="list"'); expect(h).toContain(tr('ledger.chartAlt')); expect(h).toContain(tr('ledger.cropDetails')); expect(h).toContain('aria-expanded="false"'); expect(h).not.toContain('<svg');
     expect(h).toContain('₹2,000'); expect(h).toContain('₹3,000'); expect(h).toContain(tr('ledger.addRecord')); expect(h).toContain('<details'); expect(h).toContain(tr('ledger.manualEntry'));
     expect(h).toContain(tr('ledger.farmSummary'));
   });

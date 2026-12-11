@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cropBreakdown, filterLedger, ledgerByCrop, largestExpenseCategory, ledgerObservations, periodBounds } from '../lib/ledgerSummary.js';
+import { cropBreakdown, filterLedger, ledgerByCrop, largestExpenseCategory, ledgerObservations, periodBounds, topCropRows } from '../lib/ledgerSummary.js';
 
 const rows = [
   { type: 'expense', crop: 'cotton', category: 'fertilizer', amount: 100, date: '2026-12-08' },
@@ -62,5 +62,15 @@ describe('ledger summary filters and crop totals', () => {
   });
   it('returns empty observations for an empty ledger without invented totals', () => {
     expect(ledgerObservations([], ['cotton'])).toEqual({ hasRecords: false, highestExpenseCrop: null, largestCategory: null, recordedLossCrops: [], expenseWithoutIncomeCrops: [], noRecordsCrops: [{ crop: 'cotton', label: 'cotton' }] });
+  });
+  it('shows five highest crops by selected amount, expands to all, and leaves complete totals intact', () => {
+    const crops = Array.from({ length: 7 }, (_, index) => ({ crop: `crop-${index}`, expenseTotal: (index + 1) * 100, incomeTotal: (7 - index) * 50 }));
+    const expensesTop = topCropRows(crops, 'expense'); const incomeTop = topCropRows(crops, 'income'); const overviewTop = topCropRows(crops, 'combined');
+    expect(expensesTop).toHaveLength(5); expect(expensesTop[0].crop).toBe('crop-6');
+    expect(incomeTop).toHaveLength(5); expect(incomeTop[0].crop).toBe('crop-0');
+    expect(overviewTop).toHaveLength(5); expect(topCropRows(crops, 'expense', true)).toHaveLength(7);
+    expect(crops.reduce((sum, crop) => sum + crop.expenseTotal, 0)).toBe(2800);
+    expect(crops.reduce((sum, crop) => sum + crop.incomeTotal, 0)).toBe(1400);
+    expect(topCropRows(crops.slice(0, 5), 'expense')).toHaveLength(5);
   });
 });

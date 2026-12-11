@@ -69,6 +69,13 @@ export function cropBreakdown(records = [], labels = {}) {
   });
   return breakdowns.sort((a, b) => b.expenseTotal - a.expenseTotal || a.crop.localeCompare(b.crop));
 }
+
+/** Rank crops by the selected recorded amount; truncating presentation never changes totals. */
+export function topCropRows(crops = [], type = 'expense', showAll = false) {
+  const key = type === 'income' ? 'incomeTotal' : type === 'combined' ? null : 'expenseTotal';
+  const ranked = [...crops].sort((a, b) => (key ? b[key] - a[key] : (b.expenseTotal + b.incomeTotal) - (a.expenseTotal + a.incomeTotal)) || a.crop.localeCompare(b.crop));
+  return showAll || ranked.length <= 5 ? ranked : ranked.slice(0, 5);
+}
 export function largestExpenseCategory(records = []) {
   const sums = new Map();
   for (const r of records) if (confirmed(r) && r.type === 'expense') sums.set(r.category || 'other', (sums.get(r.category || 'other') || 0) + (Number(r.amount) || 0));
