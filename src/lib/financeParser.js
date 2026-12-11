@@ -112,7 +112,7 @@ export function parseLedgerText(text, today) {
   return { type, amount: finalAmount, ...(sale ? { quantity: sale.quantity, unit: sale.unit, pricePerUnit: sale.pricePerUnit, amountMismatch: sale.amountMismatch, ...(sale.statedAmount !== null ? { statedAmount: sale.statedAmount } : {}) } : {}), crop, category, date, dateFound, note: String(text).trim().slice(0, 120), sourceText: String(text).trim().slice(0, 300), confidence: finalAmount ? (crop ? 0.9 : 0.65) : 0.45, missing };
 }
 
-const ENTRY_STATEMENT = /(?:खर्च\s*(?:झाले|झाला|केले|केला|पडले|पडला|हुए|हुआ|किया|किए)|मिळाले|मिळाली|विकून|विकले|बेचकर|मिले|प्राप्त\s*हुए|spent|paid|bought|received|sold|was\s+paid|was\s+spent|sale\s+income)/iu;
+const ENTRY_STATEMENT = /(?:खर्च\s*(?:झाले|झाला|केले|केला|पडले|पडला|हुए|हुआ|किया|किए)|मिळाले|मिळाली|विकून|विकले|बेचकर|मिले|प्राप्त\s*हुए|spent|spend|paid|bought|received|sold|was\s+paid|was\s+spent|sale\s+income|खर्च\s*$)/iu;
 const FINANCE_RECALL = /(?:कधी|केव्हा|शेवट|माझ्या\s*(?:वही|नोंद)|नोंद\s*(?:काय|कधी)|did\s+i|how\s+much\s+(?:did|have)\s+i|last\s+(?:expense|income|payment)|recorded\s+(?:expense|income))/iu;
 /** True only for an explicit, amount-bearing new transaction statement; never persists it. */
 export function isNewFinancialStatement(text, today) {

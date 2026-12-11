@@ -17,19 +17,22 @@ export function answerRecall(p, entries, today) {
 }
 
 const hasAny = (text, words) => words.some((w) => text.includes(w));
-export const isLedgerRecall = (text) => hasAny(String(text || '').toLowerCase(), ['खर्च', 'उत्पन्न', 'आमदनी', 'income', 'expense', 'पैसे', 'रक्कम', 'लेन-देन', 'लेनदेन', 'transaction']);
+export const isLedgerRecall = (text) => hasAny(String(text || '').toLowerCase(), ['खर्च', 'उत्पन्न', 'आमदनी', 'income', 'expense', 'spend', 'spent', 'cost', 'पैसे', 'रक्कम', 'लेन-देन', 'लेनदेन', 'transaction']);
 export function answerLedgerRecall(text, records, today, lang = 'mr', crop = null) {
   const q = String(text || '').toLowerCase();
-  const expenseOnly = hasAny(q, ['खर्च', 'expense', 'expenses', 'खर्चा']);
+  const expenseOnly = hasAny(q, ['खर्च', 'expense', 'expenses', 'spend', 'spent', 'cost', 'खर्चा']);
   const incomeOnly = hasAny(q, ['उत्पन्न', 'आमदनी', 'income', 'कमाई', 'मिळाले']);
   const last = hasAny(q, ['शेवट', 'last ', 'latest', 'आखिरी']);
   const d = new Date(`${today}T00:00:00`); let start = `${today.slice(0, 7)}-01`; let end = today;
   if (hasAny(q, ['मागच्या आठवड', 'गेल्या आठवड', 'last week', 'पिछले हफ्ते', 'इस हफ्ते', 'this week'])) start = addDays(today, -6);
   else if (hasAny(q, ['मागच्या महिन', 'मागील महिन', 'last month', 'पिछले महीने'])) { d.setDate(1); d.setMonth(d.getMonth() - 1); const y = d.getFullYear(); const m = String(d.getMonth() + 1).padStart(2, '0'); const last = new Date(y, d.getMonth() + 1, 0).getDate(); start = `${y}-${m}-01`; end = `${y}-${m}-${String(last).padStart(2, '0')}`; }
   else if (hasAny(q, ['या वर्ष', 'this year', 'इस साल', 'मागच्या वर्ष'])) start = `${today.slice(0, 4)}-01-01`;
-  const rows = records.filter((r) => r.confirmed !== false && r.status !== 'pending' && r.status !== 'cancelled' && (last || (r.date >= start && r.date <= end)) && (!crop || (r.crop || 'other') === crop) && (!expenseOnly || r.type === 'expense') && (!incomeOnly || r.type === 'income'));
+  const scopedRows = records.filter((r) => r.confirmed !== false && r.status !== 'pending' && r.status !== 'cancelled' && (last || (r.date >= start && r.date <= end)) && (!crop || (r.crop || 'other') === crop));
+  const rows = scopedRows.filter((r) => (!expenseOnly || r.type === 'expense') && (!incomeOnly || r.type === 'income'));
   if (!rows.length) return t(lang, 'recall.financeEmpty');
   if (last) { const r = [...rows].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)[0]; return t(lang, expenseOnly ? 'recall.lastExpense' : 'recall.lastIncome', { date: r.date, amount: `₹${Number(r.amount).toLocaleString('en-IN')}`, crop: t(lang, `crop.${r.crop || 'other'}`), category: t(lang, `ledger.category.${r.category || 'other'}`) }); }
-  const sum = totals(rows); const key = expenseOnly ? 'recall.expenseTotal' : incomeOnly ? 'recall.incomeTotal' : 'recall.financeTotal';
-  return t(lang, key, { amount: `₹${(expenseOnly ? sum.expense : incomeOnly ? sum.income : sum.balance).toLocaleString('en-IN')}`, count: sum.count, start, end });
+  const sum = totals(scopedRows); const selectedTotal = expenseOnly ? sum.expense : incomeOnly ? sum.income : sum.balance;
+  const key = expenseOnly ? 'recall.expenseTotal' : incomeOnly ? 'recall.incomeTotal' : 'recall.financeTotal';
+  const summary = t(lang, key, { amount: `₹${selectedTotal.toLocaleString('en-IN')}`, count: rows.length, start, end });
+  return `${summary} ${t(lang, 'recall.recordedDifference', { amount: `₹${sum.balance.toLocaleString('en-IN')}` })}`;
 }

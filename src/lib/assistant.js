@@ -8,7 +8,7 @@ import { parse, parseConfirmation } from './parser.js';
 import { todayISO } from './dateUtils.js';
 import { detectWeatherWorkQuestion, fallbackWeatherWorkAnswer } from './weatherWork.js';
 import { detectCropPlanningQuestion, cropIdFromName } from './cropPlanning.js';
-import { isNewFinancialStatement } from './financeParser.js';
+import { isNewFinancialStatement, parseLedgerText } from './financeParser.js';
 function relevantCropContext(context, parsed) {
   if (!context) return undefined;
   const crop = parsed.crop || cropIdFromName(parsed.text);
@@ -74,13 +74,15 @@ export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherFore
       busy = true;
       try {
         if (advisor) return await continueAdvisor(text, context, onAiStart);
-        if (isNewFinancialStatement(text, todayISO())) return { source: 'finance-entry', transcript: text };
-        const planningIntent = detectCropPlanningQuestion(text);
-        if (planningIntent) {
-          const lang = getLang();
-          const request = (farmContext) => ai.plan(text, cropPlanningContext(farmContext || context) || {}, lang, planningIntent);
-          return startAdvisor({ prompt: text, context, source: 'plan', request, onAiStart });
+        const today = todayISO();
+        const parsedQuestion = { ...parse(text, today), text };
+        if (isNewFinancialStatement(text, today)) {
+          const draft = parseLedgerText(text, today);
+          return { source: 'finance-entry', transcript: text, awaiting: 'yesno', card: { pending: { ...draft, amount: draft?.amount ?? '', crop: draft?.crop || '', confirmed: false } } };
         }
+        // Past diary work and own-ledger questions are resolved from saved local records
+        // before weather, planning, crop education, or Gemini routing can intercept them.
+        if (['entry', 'recall'].includes(parsedQuestion.intent)) return { ...flow.handle(text, conf), source: 'rule' };
         const weatherWork = detectWeatherWorkQuestion(text);
         if (weatherWork) {
           const forecastContext = await getWeatherForecast?.(weatherWork);
@@ -98,33 +100,25 @@ export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherFore
           }
           return { source: 'weather-fallback', reply: fallbackWeatherWorkAnswer(forecastContext.forecast, lang), weatherMeta };
         }
-        const intent = parse(text, todayISO()).intent;
-        // History, activity capture and weather remain deterministic. General crop/practice questions use Gemini first.
-        const explicitHistory = /\b(?:when did i|when was|what did i|what .+ did i|did i (?:water|apply|spray|sow|harvest)|last time|latest)\b/i.test(text)
-          || /मैंने.*(?:कब|क्या|कौन|किस).*(?:किया|डाला|दिया|दी|की|बोया)/u.test(text);
-        const generalQuestion = /[?？]/u.test(text) && !['recall', 'weather', 'entry', 'crop_planning'].includes(intent) && !explicitHistory;
-        const naturalQuestion = /\b(?:what|how|which|can i|should i|best way|what pesticide|what fungicide)\b|(?:काय करू|काय करावे|काय करावं|काय करु|कोणते वापरावे|क्या करूँ|क्या करूं|क्या करें|क्या करना चाहिए|कैसे करें|कौन सा लगाऊँ|कौनसा लगाऊँ)/iu.test(text);
-        if (conf >= 0.6 && intent !== 'recall' && intent !== 'entry' && intent !== 'weather' && intent !== 'crop_planning'
-          && (['crop_question', 'crop_protection', 'practice_question'].includes(intent) || generalQuestion || naturalQuestion)) {
-          const parsedQuestion = { ...parse(text, todayISO()), text };
-          const cropRelated = ['crop_question', 'crop_protection', 'practice_question'].includes(intent) || Boolean(cropIdFromName(text));
-          const privacyContext = cropRelated ? relevantCropContext(context, parsedQuestion) : undefined;
-          const request = (ctx) => {
-            const scopedContext = cropRelated ? relevantCropContext(ctx || context, parsedQuestion) : undefined;
-            return ai.ask(text, getLang(), ...(scopedContext ? [scopedContext] : []));
-          };
-          const answer = await startAdvisor({ prompt: text, context: privacyContext, request, onAiStart });
-          if (answer.source !== 'ai-failed') return answer;
-          if (!AI_OFF.includes(answer.error)) return answer;
-          const fallback = flow.handle(text, conf);
-          return { ...fallback, source: 'rule-fallback', aiOff: true };
+        if (parsedQuestion.intent === 'weather') return { ...flow.handle(text, conf), source: 'rule' };
+        const planningIntent = detectCropPlanningQuestion(text);
+        if (planningIntent) {
+          const lang = getLang();
+          const request = (farmContext) => ai.plan(text, cropPlanningContext(farmContext || context) || {}, lang, planningIntent);
+          return startAdvisor({ prompt: text, context, source: 'plan', request, onAiStart });
         }
-        const r = flow.handle(text, conf);
-        if (!r.unknown) return { ...r, source: 'rule' };
-        const a = await startAdvisor({ prompt: text, context: undefined, request: () => ai.ask(text, getLang()), onAiStart });
-        if (a.source !== 'ai-failed') return a;
-        if (AI_OFF.includes(a.error)) return { ...r, source: 'rule-fallback', aiOff: true };
-        return a;
+        if (conf < 0.6) return { ...flow.handle(text, conf), source: 'rule' };
+        const cropRelated = ['crop_question', 'crop_protection', 'practice_question'].includes(parsedQuestion.intent) || Boolean(cropIdFromName(text));
+        const privacyContext = cropRelated ? relevantCropContext(context, parsedQuestion) : undefined;
+        const request = (ctx) => {
+          const scopedContext = cropRelated ? relevantCropContext(ctx || context, parsedQuestion) : undefined;
+          return ai.ask(text, getLang(), ...(scopedContext ? [scopedContext] : []));
+        };
+        const answer = await startAdvisor({ prompt: text, context: privacyContext, request, onAiStart });
+        if (answer.source !== 'ai-failed') return answer;
+        if (!AI_OFF.includes(answer.error)) return answer;
+        const fallback = flow.handle(text, conf);
+        return { ...fallback, source: 'rule-fallback', aiOff: true };
       } finally { busy = false; }
     },
   };

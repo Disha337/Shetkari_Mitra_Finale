@@ -14,7 +14,7 @@ export const CROPS = {
   jowar: ['ज्वारी', 'जोंधळ', 'jowar'],
   wheat: ['गहू', 'गव्ह', 'wheat', 'gahu'],
   tomato: ['टोमॅटो', 'टमाटर', 'tomato'],
-  onion: ['कांद', 'onion', 'kanda'],
+  onion: ['कांद', 'प्याज', 'प्याज़', 'onion', 'kanda'],
   soybean: ['सोयाबीन', 'सोयाबिन', 'soybean', 'soya'],
   brinjal: ['वांगी', 'वांग्य', 'वांगं', 'brinjal'],
   vegetable: ['भाजीपाला', 'भाजी', 'सब्जी', 'vegetable'],
@@ -43,7 +43,7 @@ const WEEK = ['मागच्या', 'मागील', 'गेल्या', 
 const RECALL = ['कधी', 'केव्हा', 'किती', 'कब', 'आखिरी', 'शेवट'];
 const HISTORY = ['वही', 'नोंद', 'रेकॉर्ड', 'diary', 'record', 'history'];
 const LAST = ['शेवट'];
-const MONEY = ['खर्च', 'उत्पन्न', 'आमदनी', 'income', 'expense', 'expenses', 'पैसे', 'रक्कम', 'transaction'];
+const MONEY = ['खर्च', 'उत्पन्न', 'आमदनी', 'income', 'expense', 'expenses', 'spend', 'spent', 'cost', 'पैसे', 'रक्कम', 'transaction'];
 const CROP_PROTECTION = [
   'pest', 'insect', 'worm', 'caterpillar', 'aphid', 'thrips', 'fungicide', 'fungus', 'fungal', 'herbicide', 'weed', 'pesticide', 'insecticide', 'crop protection', 'ipm', 'cibrc', 'cib&rc', 'registered', 'registration', 'approved', 'label', 'spray', 'spraying', 'safety', 'precaution',
   'कीड', 'किड', 'कीटक', 'किटक', 'अळी', 'बोंडअळी', 'तुडतुडे', 'थ्रिप्स', 'कीटकनाशक', 'किटकनाशक', 'बुरशी', 'बुरशीनाशक', 'रोग', 'डाग', 'पिवळ', 'तणनाशक', 'तण', 'फवारणी', 'फवार', 'औषध', 'कीडनियंत्रण', 'एकात्मिक', 'आयपीएम', 'नोंदणीकृत', 'नोंदणी', 'मान्य', 'लेबल', 'सुरक्षा', 'काळजी', 'खबरदारी', 'वापरता',
@@ -87,11 +87,21 @@ export function parse(text, today) {
   const week = tokens.some((t) => WEEK.includes(t)) && tokens.some((t) => t.startsWith('आठवड'));
   const protectionQuery = has(tokens, CROP_PROTECTION);
   const planningQuery = Boolean(detectCropPlanningQuestion(text));
+  const financialSummaryWords = ['किती', 'कितना', 'कितने', 'total', 'एकूण', 'कुल', 'how', 'much'];
+  const financePast = has(tokens, ['झाल', 'हुआ', 'हुई', 'गया', 'गई', 'did', 'spent', 'paid', 'received', 'earned']);
+  const financePeriod = /(?:या|इस)\s*महिन|this\s+month|this\s+week|या\s*वर्ष|इस\s*साल/u.test(norm);
+  const financePersonal = /\b(?:i|my|we|our|did\s+i|have\s+i)\b|मी|माझ|आपल्या|मैंने|मेरा|मेरे|मेरी|हमने/u.test(String(text));
+  const futureEstimate = /येईल|येणार|आएगा|आएगी|होगा|होगी|will\s+cost|expected\s+cost|estimate|योजना/u.test(norm);
+  const financialRecordQuery = has(tokens, MONEY) && !futureEstimate && (
+    (has(tokens, financialSummaryWords) && (financePast || financePeriod || financePersonal))
+    || (has(tokens, ['उत्पन्न', 'आमदनी', 'income']) && has(tokens, ['एकूण', 'कुल', 'total']))
+  );
   const explicitHistory = has(tokens, [...RECALL, ...HISTORY, ...LAST]) || /\b(?:when did i|when was|what did i|last time|latest)\b/i.test(String(text));
   const activityStatement = acts.length > 0 && (has(tokens, PAST) || (found && !has(tokens, ADVICE)));
   const financialMention = has(tokens, MONEY);
   let intent = 'unknown';
   if (has(tokens, WEATHER)) intent = 'weather';
+  else if (financialRecordQuery) intent = 'recall';
   else if (planningQuery) intent = 'crop_planning';
   else if (has(tokens, SYMPTOM) && acts.length === 0) intent = 'crop_question';
   else if ((topicKey || (acts.length === 1 && has(tokens, ADVICE))) && !has(tokens, PAST)) intent = 'practice_question';

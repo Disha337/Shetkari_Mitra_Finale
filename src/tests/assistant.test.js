@@ -24,7 +24,7 @@ describe('no auto-submit and no double submit', () => {
     let release; const ai = { ask: vi.fn(() => new Promise((res) => { release = () => res({ ok: true, answer: 'x' }); })) };
     const { a, handle } = mk(ai); const p1 = a.submit('xyzzy plugh'); const p2 = a.submit('xyzzy plugh');
     expect((await p2).ignored).toBe('busy'); release(); const r1 = await p1;
-    expect(r1.source).toBe('ai'); expect(handle).toHaveBeenCalledTimes(1); expect(ai.ask).toHaveBeenCalledTimes(1); expect(a.busy).toBe(false);
+    expect(r1.source).toBe('ai'); expect(handle).not.toHaveBeenCalled(); expect(ai.ask).toHaveBeenCalledTimes(1); expect(a.busy).toBe(false);
   });
   it('can submit again after the first finishes', async () => { const { a, handle } = mk(okAI()); await a.submit('हवामान सांगा'); await a.submit('हवामान सांगा'); expect(handle).toHaveBeenCalledTimes(2); });
 });
@@ -39,7 +39,7 @@ describe('Gemini answers and failures', () => {
   ])('hands new financial statement to the editable Finance workflow without saving: %s', async (statement) => {
     const ai = { ask: vi.fn(), plan: vi.fn() }; const { a, store, handle } = mk(ai);
     const result = await a.submit(statement);
-    expect(result).toEqual({ source: 'finance-entry', transcript: statement });
+    expect(result).toMatchObject({ source: 'finance-entry', transcript: statement, awaiting: 'yesno', card: { pending: { confirmed: false } } });
     expect(store.list()).toHaveLength(0); expect(handle).not.toHaveBeenCalled(); expect(ai.ask).not.toHaveBeenCalled(); expect(ai.plan).not.toHaveBeenCalled();
   });
   it('routes detected crop planning to the plan method and returns structured cards', async () => {
