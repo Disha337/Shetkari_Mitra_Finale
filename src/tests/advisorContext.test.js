@@ -6,7 +6,7 @@ describe('local farming advice context', () => {
     ['2026-07-01', 'kharif'], ['2026-12-01', 'rabi'], ['2026-04-01', 'summer/zaid'], ['2026-02-01', 'rabi'],
   ])('uses the documented approximate season for %s', (date, season) => expect(maharashtraSeason(date)).toContain(season));
 
-  it('builds diary, confirmed per-crop finances, permitted weather and the last four in-memory turns', () => {
+  it('builds diary, confirmed per-crop finances, permitted weather and up to six recent in-memory exchanges', () => {
     const today = '2026-12-10';
     const context = buildAdvisorContext({
       today,
@@ -24,7 +24,7 @@ describe('local farming advice context', () => {
     expect(context.recordedFinanceByCrop.onion).toMatchObject({ income: 1200, expense: 700, count: 2 });
     expect(context.recordedFinanceByCrop.cotton).toMatchObject({ income: 0, expense: 0, count: 0 });
     expect(context.recentActivities[0]).toMatchObject({ crop: 'onion', activity: 'irrigation' });
-    expect(context.recentConversation.map((turn) => turn.text)).toEqual(['turn 2', 'turn 3', 'turn 4', 'turn 5']);
+    expect(context.recentConversation.map((turn) => turn.text)).toEqual(['turn 0', 'turn 1', 'turn 2', 'turn 3', 'turn 4', 'turn 5']);
   });
 
   it('does not add a location or weather summary without a previously permitted cached location', () => {

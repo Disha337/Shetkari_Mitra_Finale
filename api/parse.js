@@ -47,6 +47,9 @@ function scopedContext(raw, text) {
     context.recentActivities = (Array.isArray(raw.recentActivities) ? raw.recentActivities : [])
       .filter((row) => row?.crop === crop && typeof row.activity === 'string' && typeof row.date === 'string')
       .slice(0, 4).map((row) => ({ crop, activity: row.activity.slice(0, 40), date: row.date }));
+    if (Array.isArray(raw.recentConversation)) context.recentConversation = raw.recentConversation.slice(-12)
+      .filter((turn) => ['farmer', 'assistant'].includes(turn?.role) && typeof turn.text === 'string' && turn.text.length <= 500 && cropIdFromName(turn.text) === crop && !containsMoneyAmount(turn.text) && !/(?:expense|income|spent|paid|cost|amount|खर्च|उत्पन्न|मिळाले|कमाई|रुपये|खरीद|बिक्री|बेचा|आय|लाभ).{0,40}[0-9०-९]|[0-9०-९].{0,40}(?:expense|income|spent|paid|cost|amount|खर्च|उत्पन्न|कमाई)/iu.test(turn.text))
+      .map(({ role, text }) => ({ role, text }));
   }
   if (Array.isArray(raw.followUpAnswers)) context.followUpAnswers = raw.followUpAnswers.slice(-3).map((item) => ({ question: String(item?.question || '').slice(0, 160), answer: String(item?.answer || '').slice(0, 240) }));
   return Object.keys(context).length ? context : undefined;

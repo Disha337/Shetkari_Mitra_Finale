@@ -42,7 +42,7 @@ export function buildAdvisorContext({ today, weatherCache = null, entries = [], 
     crops,
     recentActivities,
     recordedFinanceByCrop: financeByCrop,
-    recentConversation: turns.slice(-4).map(({ role, text }) => ({ role, text: String(text || '').slice(0, 500) })),
+    recentConversation: turns.slice(-12).map(({ role, text }) => ({ role, text: String(text || '').slice(0, 500) })),
   };
 }
 

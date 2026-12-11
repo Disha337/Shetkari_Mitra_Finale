@@ -18,6 +18,7 @@ function relevantCropContext(context, parsed) {
     crop: crop || null,
     recentActivities: crop ? (context.recentActivities || []).filter((row) => row.crop === crop).slice(0, 4).map(({ crop: activityCrop, activity, date }) => ({ crop: activityCrop, activity, date })) : [],
     ...(context.weather?.location ? { weather: { location: context.weather.location, savedMinutesAgo: context.weather.savedMinutesAgo, temperatureC: context.weather.temperatureC, rainChancePercent: context.weather.rainChancePercent, windKmh: context.weather.windKmh } } : {}),
+    recentConversation: (context.recentConversation || []).filter((turn) => cropIdFromName(turn?.text) === crop).slice(-12).map(({ role, text }) => ({ role, text: String(text || '').slice(0, 500) })),
     followUpAnswers: Array.isArray(context.followUpAnswers) ? context.followUpAnswers.slice(-3) : [],
   };
 }

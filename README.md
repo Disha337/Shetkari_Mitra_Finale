@@ -17,7 +17,7 @@ Without a Gemini key, the app still supports local diary, known local farm guida
 
 ## Main features
 
-- Home: typed and browser speech-recognized questions, editable transcript, local diary/ledger recall, Gemini general questions when configured, answer speech controls, cancellation and retry.
+- Home: typed and browser speech-recognized questions, editable transcript, deterministic local diary/ledger recall, Gemini answers as structured cards, up to six in-memory question/answer exchanges for crop-related follow-ups, speech controls, cancellation and retry. General questions do not send diary, finance or chat history. Time-sensitive market/scheme questions state that live verification is unavailable instead of inventing current facts or citations.
 - Diary: voice transcript and typed activity entry with a review/edit/confirm step, local history, search, filters, edit and delete.
 - Finance: typed and speech-recognized entry with local Marathi/Hindi amount parsing and optional server-side structured extraction when type, crop, or amount is unclear. Every entry stays editable and requires confirmation before save. Income can include quantity, unit, and price per unit; an explicit total from quantity × unit price is calculated locally. Includes period/crop filters, expense/income/recorded-difference summaries, paired crop bars with separate top-five controls, expandable per-crop numbered expenses and sales, spoken crop summaries, recorded-entry observations, and editable/deletable transactions. Totals use confirmed records only and remain separate from actual farm profit/loss.
 - Demo mode: current-month, clearly marked onion, sugarcane, and cotton diary/finance examples in separate local storage keys. Each crop has seed, fertilizer, labour, two spraying-cost entries, and two sale records. Controls exit or reset only demo data without changing real records.
@@ -28,7 +28,7 @@ Without a Gemini key, the app still supports local diary, known local farm guida
 
 ## Tests and build
 
-`npm test` runs automated tests with mocked services where applicable.
+`npm test` runs automated tests with mocked services where applicable (latest Open Ask result: 494 tests across 26 files).
 `npm run build` creates the production bundle.
 `npm run check:bundle` scans the built client for key-like strings and server-only code.
 

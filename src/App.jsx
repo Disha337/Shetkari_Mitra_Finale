@@ -108,7 +108,7 @@ export default function App() {
     if (r.action === 'weather') { setScreen('weather'); loadWeather(); }
     if (ans.kind === 'error') { setPhase('idle'); return; }
     // Rule-engine replies are Marathi text: speak them with the Marathi voice chain whatever the UI language.
-    await speakAnswer(ans.text, r.awaiting === 'yesno' || r.awaiting === 'slot', ans.ruleText ? 'mr' : langRef.current);
+    await speakAnswer(ans.spokenText || ans.text, r.awaiting === 'yesno' || r.awaiting === 'slot', ans.ruleText ? 'mr' : langRef.current);
   };
   const onError = (k) => {
     setPhase('idle'); setInterim(''); fails.current += 1; setNoteKey(`err.${['silence', 'denied', 'network', 'unsupported'].includes(k) ? k : 'other'}`);

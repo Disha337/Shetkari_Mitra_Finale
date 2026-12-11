@@ -18,7 +18,7 @@ describe('language switching', () => {
   it('has the required Marathi home and AI texts', () => {
     expect(t('mr', 'home.sub')).toBe('तुमचा शेतीविषयक प्रश्न विचारा.'); expect(t('mr', 'home.photoBtn')).toBe('फोटो पाठवा');
     expect(t('mr', 'home.photoSub')).toBe('पिकाचा फोटो पाठवा आणि समस्येबद्दल मार्गदर्शन मिळवा.'); expect(t('mr', 'home.diaryBtn')).toBe('शेती डायरी'); expect(t('mr', 'home.weatherBtn')).toBe('हवामान पाहा');
-    expect(t('mr', 'ai.label')).toBe('AI उत्तर, तज्ज्ञांनी तपासलेले नाही');
+    expect(t('mr', 'ai.label')).toBe('AI उत्तर, तज्ज्ञांनी तपासलेले नाही; स्थानिक कृषी अधिकारी/KVK कडून खात्री करा');
     expect(t('mr', 'reminder.text')).toBe('नमस्कार! गेल्या दोन दिवसांत तुमच्या शेतीकामाची नोंद झालेली नाही. आजची नोंद करायची आहे का?');
   });
   it('interpolates and falls back', () => { expect(t('en', 'photo.followLeft', { n: 2 })).toBe('Questions left: 2'); expect(t('xx', 'nav.home')).toBe(t('mr', 'nav.home')); expect(t('en', 'nope')).toBe('nope'); });
@@ -32,6 +32,7 @@ describe('language switching', () => {
     for (const l of LANGS) for (const key of ['advisor.confirmAnswers', 'advisor.confirmYesNo', 'advisor.cancelled', 'advisor.expertReminder', 'advisory.noVerifiedMedicine', 'plan.title', 'plan.costLabel', 'plan.ownRecords', 'plan.spokenSummary']) expect(DICT[l][key], `${l}:${key}`).toBeTruthy();
   });
   it('all new photo card, medicine, safety and voice follow-up labels are translated in mr, hi and en', () => { for (const l of LANGS) for (const key of ['photo.cardCrop', 'photo.cardProblem', 'photo.cardWhy', 'photo.cardSolution', 'photo.possibleLabel', 'photo.alternatives', 'photo.questions', 'photo.expertReferral', 'photo.answerConfirm', 'photo.voiceAnswer', 'photo.voiceListening', 'photo.voiceUnavailable', 'photo.medicine', 'photo.medicineAsk', 'photo.phi', 'photo.source', 'photo.unsafe']) expect(DICT[l][key], `${l}:${key}`).toBeTruthy(); });
+  it('open-ask conversation and no-grounding strings are translated in mr, hi and en', () => { for (const l of LANGS) for (const key of ['home.answers', 'home.newConversation', 'home.followUps', 'home.fullAnswerListen', 'home.typeRetry', 'ai.liveVerificationUnavailable']) expect(DICT[l][key], `${l}:${key}`).toBeTruthy(); });
   it('finance crop comparison and detail strings exist in Marathi, Hindi, and English', () => { for (const l of LANGS) for (const key of ['ledger.sale', 'ledger.chartAlt', 'ledger.chartTextAlternative', 'ledger.cropDetails', 'ledger.expenseItems', 'ledger.saleItems', 'ledger.listenCrop', 'ledger.recordedDifferenceDisclaimer', 'ledger.categoryShareMarked', 'ledger.showAllExpenseCrops', 'ledger.showAllIncomeCrops', 'ledger.showAllItems', 'ledger.showTopItems']) expect(DICT[l][key], `${l}:${key}`).toBeTruthy(); });
   it('diary filter and compact crop observation strings exist in all languages', () => { for (const l of LANGS) for (const key of ['diary.filters', 'ledger.noteNoRecordsMore']) expect(DICT[l][key], `${l}:${key}`).toBeTruthy(); });
 });

@@ -120,6 +120,12 @@ describe('Gemini answers and failures', () => {
     ai.ask.mockClear(); await a.submit('How can I improve soil health?', { context });
     expect(ai.ask.mock.calls[0]).toEqual(['How can I improve soil health?', 'en']);
   });
+  it('sends only recent conversation turns that name the same crop', async () => {
+    const ai = okAI(); const { a } = mk(ai, 'en');
+    const context = { recentActivities: [], recentConversation: [{ role: 'farmer', text: 'I grow cotton and leaves are curling.' }, { role: 'assistant', text: 'For cotton, check the newest leaves.' }, { role: 'farmer', text: 'My bank balance is private.' }] };
+    await a.submit('How can I improve cotton growth?', { context });
+    expect(ai.ask.mock.calls[0][2].recentConversation).toEqual(context.recentConversation.slice(0, 2));
+  });
   it('sends only the weather forecast to the weather answer route, never diary or finance context', async () => {
     const ai = { askWeather: vi.fn(async () => ({ ok: true, answer: 'Conditions look less suitable. Follow the label and consult KVK.' })) };
     const flow = createFlow({ store: createStore(mem()), today: () => '2026-12-07' });

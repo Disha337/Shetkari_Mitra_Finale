@@ -105,6 +105,20 @@ describe('/api/parse', () => {
     expect(modelInput.context).toMatchObject({ crop: 'onion', weather: { location: 'Pune', temperatureC: 25, rainChancePercent: 40, windKmh: 8 }, recentActivities: [{ crop: 'onion', activity: 'irrigation', date: '2026-12-09' }] });
     expect(JSON.stringify(modelInput)).not.toMatch(/99999|cotton|fabricated/);
   });
+  it('keeps only same-crop recent turns and drops unlabelled, other-crop, and money-bearing chat', async () => {
+    const f = vi.fn(async () => advisorGem({ answer: 'Check the crop and ask KVK.' }));
+    const recentConversation = [
+      { role: 'farmer', text: 'Cotton leaves are curling.' },
+      { role: 'assistant', text: 'For cotton, inspect new leaves.' },
+      { role: 'farmer', text: 'Onion is growing nearby.' },
+      { role: 'farmer', text: 'Cotton expense was ₹500.' },
+      { role: 'farmer', text: 'Cotton expense was 500.' },
+      { text: 'Cotton is doing well.' },
+    ];
+    await run(parse, { text: 'What should I check for cotton?', language: 'en', context: { crop: 'cotton', recentConversation } }, f);
+    const modelInput = JSON.parse(JSON.parse(f.mock.calls[0][1].body).input);
+    expect(modelInput.context.recentConversation).toEqual(recentConversation.slice(0, 2));
+  });
   it('requires the selected-language expert reminder, rejects extra JSON fields and unverified money amounts', async () => {
     const context = { today: '2026-12-10' };
     const good = await run(parse, { text: 'How should I scout?', language: 'en', context }, async () => advisorGem({ answer: 'Inspect several plants and ask your local KVK.' }));

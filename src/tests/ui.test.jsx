@@ -9,7 +9,7 @@ import { CropPlanCard } from '../components/CropPlanCard.jsx';
 import { WeatherPanel } from '../components/WeatherPanel.jsx';
 import { ConfirmCard } from '../components/ConfirmCard.jsx';
 import { SchemesScreen } from '../components/SchemesScreen.jsx';
-import { ReminderCard } from '../components/common.jsx';
+import { AnswerCard, ReminderCard } from '../components/common.jsx';
 import { t } from '../i18n/index.js';
 import { createStore } from '../lib/storage.js';
 import { createLedger } from '../lib/ledger.js';
@@ -18,6 +18,11 @@ const renderToString = (el) => rts(el).replace(/<!-- -->/g, '');
 const setLS = (lang) => { const m = lang ? { 'shetkari.lang.v1': lang } : {}; globalThis.localStorage = { getItem: (k) => m[k] ?? null, setItem: (k, v) => { m[k] = String(v); }, removeItem: (k) => delete m[k] }; };
 beforeEach(() => setLS());
 describe('Home screen content (server-render smoke test, no browser)', () => {
+  it('renders structured sections, follow-up question buttons, the full-answer control and speech controls', () => {
+    const tr = (k) => t('en', k);
+    const h = renderToString(<AnswerCard answer={{ kind: 'ai', text: 'Observe the crop.', sections: [{ heading: 'Field checks', points: ['Inspect several plants.'] }], fullText: 'Full answer here.', followUps: ['What stage is it?'], spokenText: 'Short spoken answer.' }} question="Cotton leaves are curling" tr={tr} lang="en" onFollowUp={() => {}} onFullAnswer={() => {}} />);
+    for (const phrase of ['Cotton leaves are curling', 'Field checks', 'Inspect several plants.', 'What stage is it?', t('en', 'home.fullAnswerListen'), t('en', 'speech.replay'), t('en', 'speech.stop'), t('en', 'speech.mute')]) expect(h).toContain(phrase);
+  });
   it('Marathi by default with the required elements', () => {
     const h = renderToString(<App />);
     for (const k of ['home.heading', 'home.sub', 'home.photoBtn', 'home.photoSub', 'home.diaryBtn', 'home.weatherBtn', 'home.send', 'nav.home', 'nav.diary', 'nav.weather', 'nav.settings']) expect(h, k).toContain(t('mr', k).replace(/&/g, '&amp;'));

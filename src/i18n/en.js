@@ -25,7 +25,7 @@ export default {
   'home.memoryOnly': 'Entries will last only for this session (storage is off).',
   'speech.mute': 'Mute', 'speech.unmute': 'Unmute', 'speech.replay': 'Replay', 'speech.stop': 'Stop', 'speech.muted': 'Voice is muted; answers show as text only.',
   'speech.noVoice': 'No Marathi voice found; another voice will be used.',
-  'ai.label': 'AI answer, not checked by experts', 'ai.working': 'Preparing the AI answer… please wait. It can take up to a minute.', 'ai.elapsed': '{n} s',
+  'ai.label': 'AI answer, not checked by experts; confirm with your local agriculture officer/KVK', 'ai.working': 'Preparing the AI answer… please wait. It can take up to a minute.', 'ai.elapsed': '{n} s',
   'ai.liveVerificationUnavailable': 'Live web verification is unavailable in this app. Today’s market prices and current scheme details cannot be confirmed here. Check the official APMC/AGMARKNET portal or your local agriculture officer/KVK.',
   'ai.failed': 'Could not get an answer from the AI. Please try again in a little while, or type your question.',
   'ai.noKey': 'AI service is off (no key set). Showing the rule-based answer.',
