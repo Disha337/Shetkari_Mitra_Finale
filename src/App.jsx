@@ -3,7 +3,9 @@ import { createStore, DEMO_DIARY_KEY } from './lib/storage.js';
 import { createFlow } from './lib/flow.js';
 import { createLedger, DEMO_LEDGER_KEY } from './lib/ledger.js';
 import { loadDemoData, resetDemoData, shouldAutoLoadDemo } from './lib/demoData.js';
+import { createSaveOnce, loadVoiceConfirmation, saveVoiceConfirmation, classifyConfirmation, applyDiaryVoiceCorrection } from './lib/voiceConfirmation.js';
 import { createAI } from './lib/ai.js';
+import { aiFailureTranslationKey } from './lib/aiError.js';
 import { createAssistant } from './lib/assistant.js';
 import { addDays, todayISO } from './lib/dateUtils.js';
 import { listen, getSR, speech } from './lib/speech.js';
@@ -25,6 +27,8 @@ import { SchemesScreen } from './components/SchemesScreen.jsx';
 
 export default function App() {
   const [lang, setLangState] = useState(() => loadLang());
+  const [voiceConfirmationEnabled, setVoiceConfirmationEnabled] = useState(() => loadVoiceConfirmation());
+  const setVoiceConfirmation = (enabled) => { saveVoiceConfirmation(enabled); setVoiceConfirmationEnabled(!!enabled); };
   const tr = useCallback((k, v) => t(lang, k, v), [lang]);
   const langRef = useRef(lang); langRef.current = lang;
   const setLang = (l) => { saveLang(l); setLangState(l); speech.stop(); };
@@ -75,7 +79,8 @@ export default function App() {
   const [phase, setPhase] = useState('idle'); const [text, setText] = useState(''); const [interim, setInterim] = useState('');
   const [answer, setAnswer] = useState(null); const [noteKey, setNoteKey] = useState(''); const [secs, setSecs] = useState(0);
   const [answerCards, setAnswerCards] = useState([]);
-  const [pending, setPending] = useState(null); const [saving, setSaving] = useState(false); const [voiceNote, setVoiceNote] = useState(false);
+  const [pending, setPending] = useState(null); const [saving, setSaving] = useState(false); const [voiceNote, setVoiceNote] = useState(false); const [pendingVoiceKey, setPendingVoiceKey] = useState('');
+  const diarySaveGuard = useRef(createSaveOnce());
   const [financeDraft, setFinanceDraft] = useState('');
   const stopRef = useRef(null); const alive = useRef(true); const awaiting = useRef(null); const voiceMode = useRef(false); const fails = useRef(0); const lastPrompt = useRef(''); const homeRequestId = useRef(0); const conversationRef = useRef([]);
   const timer = useRef(null); const inputRef = useRef(null); const voiceNoteDismissed = useRef(false);
@@ -100,9 +105,10 @@ export default function App() {
     setText(''); fails.current = 0;
     if (r.source === 'finance-entry') setFinanceDraft(r.transcript);
     const replyForHistory = r.source === 'plan' && r.reply?.crops ? (r.reply.crops.length ? tr('plan.spokenSummary', { crops: r.reply.crops.slice(0, 3).map((crop) => crop.name).join(', ') }) : tr('plan.noOptionsSpoken')) : typeof r.reply === 'string' ? (r.reply.startsWith('advisor.') ? tr(r.reply) : r.reply) : r.reply?.key ? tr(r.reply.key, { details: r.reply.details }) : '';
-    conversationRef.current = appendConversationPair(conversationRef.current, raw, replyForHistory, 6);
+    if (r.source !== 'ai-failed') conversationRef.current = appendConversationPair(conversationRef.current, raw, replyForHistory, 6);
     awaiting.current = r.awaiting || null;
     setPending(r.card?.pending ? { ...r.card.pending } : null);
+    if (r.card?.pending) { diarySaveGuard.current.reset(); setPendingVoiceKey(`${requestId}-${Date.now()}`); }
     if (r.saved) { refresh(); setPending(null); }
     let ans;
     if (r.source === 'weather-ai') ans = { kind: 'ai', text: r.reply, weatherMeta: r.weatherMeta };
@@ -112,7 +118,7 @@ export default function App() {
     else if (r.source === 'advisor-confirm') ans = { kind: 'rule', text: typeof r.reply === 'string' ? tr(r.reply) : tr(r.reply.key, { details: r.reply.details }) };
     else if (r.source === 'weather-fallback') ans = { kind: 'rule', text: r.reply, note: tr('weatherWork.aiUnavailable'), weatherMeta: r.weatherMeta };
     else if (r.source === 'weather-unavailable') ans = { kind: 'rule', text: tr(r.reason === 'location' ? 'weatherWork.locationNeeded' : 'weatherWork.forecastUnavailable') };
-    else if (r.source === 'ai-failed') ans = { kind: 'error', text: tr('ai.failed') };
+    else if (r.source === 'ai-failed') ans = { kind: 'error', text: tr(aiFailureTranslationKey(r.error)) };
     else if (r.source === 'ai') {
       const detail = r.structuredAnswer;
       const firstSection = detail?.sections?.[0];
@@ -126,7 +132,9 @@ export default function App() {
     if (r.action === 'weather') { setScreen('weather'); loadWeather(); }
     if (ans.kind === 'error') { setPhase('idle'); return; }
     // Rule-engine replies are Marathi text: speak them with the Marathi voice chain whatever the UI language.
-    await speakAnswer(ans.spokenText || ans.text, r.awaiting === 'yesno' || r.awaiting === 'slot', ans.ruleText ? 'mr' : langRef.current);
+    const entryConfirmation = r.awaiting === 'yesno' && !!r.card?.pending;
+    if (entryConfirmation && voiceConfirmationEnabled && !speech.muted) setPhase('idle');
+    else await speakAnswer(ans.spokenText || ans.text, (r.awaiting === 'yesno' || r.awaiting === 'slot') && !entryConfirmation, ans.ruleText ? 'mr' : langRef.current);
   };
   const onError = (k) => {
     setPhase('idle'); setInterim(''); fails.current += 1; setNoteKey(`err.${['silence', 'denied', 'network', 'unsupported'].includes(k) ? k : 'other'}`);
@@ -143,10 +151,21 @@ export default function App() {
   const onSend = (e) => { e?.preventDefault(); voiceMode.current = false; submit(text); };
   const cancelAI = () => { homeRequestId.current++; ai.cancelAll?.(); assistant.resetAdvisor?.(); clearInterval(timer.current); setPhase('idle'); const cancelled = { kind: 'rule', text: tr('common.cancelled') }; setAnswer(cancelled); setAnswerCards((cards) => [{ id: `cancel-${Date.now()}`, question: lastPrompt.current, answer: cancelled }, ...cards].slice(0, 6)); };
   const retryAI = () => { if (lastPrompt.current) submit(lastPrompt.current); };
-  const editPending = (patch) => { const r = flow.edit(patch); if (r) setPending({ ...r.pending }); };
-  const savePending = () => { if (saving) return; setSaving(true); const r = flow.confirm(); setSaving(false);
-    if (r?.saved) { refresh(); setPending(null); awaiting.current = null; const ans = { kind: 'rule', text: tr('diary.saved') }; setAnswer(ans); speakAnswer(ans.text, false); } };
-  const cancelPending = () => { flow.cancel(); setPending(null); awaiting.current = null; const ans = { kind: 'rule', text: tr('diary.cancelled') }; setAnswer(ans); };
+  const editPending = (patch) => { const r = flow.edit(patch); if (r) { setPending({ ...r.pending }); return r.pending; } return null; };
+  const savePending = () => { if (saving) return; setSaving(true); const r = diarySaveGuard.current.run(() => flow.confirm()); setSaving(false);
+    if (r?.saved) { refresh(); setPending(null); awaiting.current = null; const ans = { kind: 'rule', text: tr('diary.saved') }; setAnswer(ans); void speakAnswer(ans.text, false); return { done: true }; } return null; };
+  const cancelPending = () => { flow.cancel(); diarySaveGuard.current.reset(); setPending(null); awaiting.current = null; const ans = { kind: 'rule', text: tr('diary.cancelled') }; setAnswer(ans); };
+  const diaryVoiceResult = (transcript) => {
+    const decision = classifyConfirmation(transcript);
+    if (decision === 'yes') return savePending() || { done: true };
+    if (decision === 'cancel') { cancelPending(); return { done: true }; }
+    const corrected = applyDiaryVoiceCorrection(pending, transcript, todayISO());
+    if (corrected) {
+      const updated = editPending(corrected);
+      if (updated) return { prompt: tr('voiceConfirm.diaryPrompt', { crop: tr(`crop.${updated.crop}`), activity: tr(`act.${updated.activity}`), date: updated.date }), resetAttempts: true };
+    }
+    return { prompt: decision === 'no' || decision === 'change' ? tr('voiceConfirm.askCorrection') : tr('voiceConfirm.retry') };
+  };
 
   // ---- Weather
   const [wx, setWx] = useState(() => { const c = loadWeatherCache(); return c ? { ...weatherView({ ok: false }, c), tried: false } : { state: null, tried: false }; });
@@ -223,7 +242,7 @@ export default function App() {
           {answerCards.map((item) => <React.Fragment key={item.id}>{item.answer.kind === 'plan' ? <><p className="answer-question">{item.question}</p><CropPlanCard plan={item.answer.plan} summary={item.answer.text} tr={tr} lang={lang} /></> : <AnswerCard answer={item.answer} question={item.question} tr={tr} lang={lang} onFollowUp={(q) => { setText(q); setTimeout(() => { voiceMode.current = false; submit(q); }, 0); }} onFullAnswer={(spoken) => speakAnswer(spoken, false)} />}{item.answer.kind === 'error' && <div className="row"><button type="button" className="b light" onClick={retryAI}>{tr('common.retry')}</button><button type="button" className="b light" onClick={() => { setText(lastPrompt.current); inputRef.current?.focus(); }}>{tr('home.typeRetry')}</button></div>}</React.Fragment>)}
         </div>}
         {answer?.kind === 'finance-handoff' && <button type="button" className="b" onClick={() => { setDiaryTab('ledger'); setScreen('diary'); }}>{tr('ledger.continueInDiary')}</button>}
-        {pending && <ConfirmCard pending={pending} ready={flow.mode === 'confirm'} saving={saving} tr={tr} lang={lang} onEdit={editPending} onSave={savePending} onCancel={cancelPending} />}
+        {pending && <ConfirmCard pending={pending} ready={flow.mode === 'confirm'} saving={saving} tr={tr} lang={lang} voiceConfirmationEnabled={voiceConfirmationEnabled} autoKey={pendingVoiceKey} onVoiceResult={diaryVoiceResult} onEdit={editPending} onSave={savePending} onCancel={cancelPending} />}
         <button type="button" className="b big photo" onClick={() => setScreen('photo')}><span>📷 {tr('home.photoBtn')}</span><small>{tr('home.photoSub')}</small></button>
         <button type="button" className="b big alt" onClick={() => go('diary')}>📒 {tr('home.diaryBtn')}</button>
         <button type="button" className="b big light" onClick={() => go('schemes')}>🏛️ {tr('schemes.title')}</button>
@@ -231,9 +250,9 @@ export default function App() {
       </>}
       {screen === 'photo' && <PhotoScreen tr={tr} lang={lang} ai={ai} photoContext={buildPhotoContext({ today: todayISO(), weatherCache: loadWeatherCache(), entries: store.list() })} onBack={() => setScreen('home')} />}
       {screen === 'schemes' && <SchemesScreen tr={tr} lang={lang} onBack={() => setScreen('home')} />}
-      {screen === 'diary' && <DiaryScreen entries={entries} store={store} ledger={ledger} ledgerRecs={ledgerRecs} refresh={refresh} refreshLedger={refreshLedger} tr={tr} lang={lang} tab={diaryTab} setTab={setDiaryTab} demoMode={demoMode} hasDemoData={hasDemoRecords} demoNoticeVisible={demoNoticeVisible} onDismissDemoNotice={() => setDemoNoticeVisible(false)} initialLedgerText={financeDraft} onInitialLedgerTextConsumed={() => setFinanceDraft('')} />}
+      {screen === 'diary' && <DiaryScreen entries={entries} store={store} ledger={ledger} ledgerRecs={ledgerRecs} refresh={refresh} refreshLedger={refreshLedger} tr={tr} lang={lang} tab={diaryTab} setTab={setDiaryTab} demoMode={demoMode} hasDemoData={hasDemoRecords} demoNoticeVisible={demoNoticeVisible} onDismissDemoNotice={() => setDemoNoticeVisible(false)} voiceConfirmationEnabled={voiceConfirmationEnabled} initialLedgerText={financeDraft} onInitialLedgerTextConsumed={() => setFinanceDraft('')} />}
       {screen === 'weather' && <WeatherPanel view={wx} tr={tr} lang={lang} onRefresh={loadWeather} onManualSearch={loadWeather} />}
-      {screen === 'settings' && <SettingsScreen tr={tr} lang={lang} setLang={setLang} onDemo={demo} onResetDemo={resetDemo} onExitDemo={exitDemo} demoMode={demoMode} hasDemoData={hasDemoRecords} onReset={resetAll} reminderOn={!rem.optOut}
+      {screen === 'settings' && <SettingsScreen tr={tr} lang={lang} setLang={setLang} voiceConfirmationEnabled={voiceConfirmationEnabled} onVoiceConfirmationChange={setVoiceConfirmation} onDemo={demo} onResetDemo={resetDemo} onExitDemo={exitDemo} demoMode={demoMode} hasDemoData={hasDemoRecords} onReset={resetAll} reminderOn={!rem.optOut}
         onExportBackup={exportRealBackup} onRestoreBackup={restoreRealBackup}
         setReminderOn={(on) => { const st = { ...rem, optOut: !on }; setRem(st); saveReminder(st); }}
         onSample={(s) => { setText(s); setScreen('home'); setTimeout(() => inputRef.current?.focus(), 0); }} />}

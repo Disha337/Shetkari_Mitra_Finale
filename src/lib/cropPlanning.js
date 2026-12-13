@@ -15,8 +15,9 @@ export function detectCropPlanningQuestion(input) {
 }
 
 const CROP_NAME_ALIASES = {
-  cotton: ['cotton', 'कापूस', 'कपास'], sugarcane: ['sugarcane', 'sugar cane', 'ऊस', 'गन्ना'],
-  onion: ['onion', 'कांदा', 'प्याज'], maize: ['maize', 'corn', 'मका', 'मकई'],
+  cotton: ['cotton', 'कापूस', 'कापस', 'कपास'], sugarcane: ['sugarcane', 'sugar cane', 'ऊस', 'गन्ना'],
+  onion: ['onion', 'कांदा', 'कांद्य', 'प्याज'], cucumber: ['cucumber', 'काकडी', 'खीरा'], maize: ['maize', 'corn', 'मका', 'मकई'],
+  chilli: ['chilli', 'chili', 'green chilli', 'मिरची', 'मिरच्या', 'मिर्च'],
   jowar: ['jowar', 'sorghum', 'ज्वारी', 'ज्वार'], wheat: ['wheat', 'गहू', 'गेहूं'],
   soybean: ['soybean', 'सोयाबीन'], tomato: ['tomato', 'टोमॅटो', 'टमाटर'],
   brinjal: ['brinjal', 'eggplant', 'वांगी', 'बैंगन'], vegetable: ['vegetable', 'भाजीपाला', 'सब्जी'],

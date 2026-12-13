@@ -145,6 +145,10 @@ describe('Gemini answers and failures', () => {
   it('no key / no server: falls back to the rule answer with aiOff', async () => {
     for (const error of ['no_key', 'http404']) { const { a } = mk({ ask: async () => ({ ok: false, error }) }); const r = await a.submit('qwerty asdf'); expect(r).toMatchObject({ source: 'rule-fallback', aiOff: true, unknown: 'unclear' }); }
   });
+  it('crop-problem AI failure stays visible and retryable instead of showing a local answer', async () => {
+    const { a } = mk({ ask: async () => ({ ok: false, error: 'overloaded' }) });
+    expect(await a.submit('माझ्या कांद्याला अळी झाली आहे काय करू')).toMatchObject({ source: 'ai-failed', error: 'overloaded' });
+  });
   it('diary questions are never sent to the AI', async () => {
     const ai = okAI(); const { a } = mk(ai); await a.submit('मी मक्याला पाणी कधी दिले?'); expect(ai.ask).not.toHaveBeenCalled();
   });
@@ -154,6 +158,12 @@ describe('AI client', () => {
   it('posts to /api/parse and returns the answer', async () => {
     const f = vi.fn(async () => resp(200, { ok: true, answer: 'छान' })); const r = await createAI({ fetchImpl: f, online: () => true }).ask('प्रश्न', 'mr');
     expect(r).toEqual({ ok: true, answer: 'छान' }); expect(f.mock.calls[0][0]).toBe('/api/parse'); expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ text: 'प्रश्न', language: 'mr' });
+  });
+  it('rejects successful-but-empty or invalid JSON responses instead of showing a blank answer', async () => {
+    const empty = vi.fn(async () => resp(200, { ok: true, answer: '' }));
+    expect(await createAI({ fetchImpl: empty, online: () => true }).ask('प्रश्न', 'mr')).toEqual({ ok: false, error: 'empty' });
+    const invalid = vi.fn(async () => ({ ok: true, status: 200, json: async () => { throw new Error('invalid json'); } }));
+    expect(await createAI({ fetchImpl: invalid, online: () => true }).ask('प्रश्न', 'mr')).toEqual({ ok: false, error: 'invalid_response' });
   });
 it('does not honor a legacy verifiedActives response bypass', async () => {
 const f = async () => resp(200, { ok: true, answer: 'Fipronil 2 g/L. Source: University 2025.', verifiedActives: true });

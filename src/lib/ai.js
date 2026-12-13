@@ -9,13 +9,20 @@ export function createAI({ fetchImpl = (...a) => globalThis.fetch(...a), online 
     const ctl = new AbortController(); const id = `${path}:${Date.now()}:${Math.random()}`; active.set(id, ctl); const tm = setTimeout(() => ctl.abort(), ms);
     try {
       const r = await fetchImpl(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal });
-      let j = null; try { j = await r.json(); } catch { /* not JSON */ }
+      let j = null; try { j = await r.json(); } catch { /* invalid or empty response */ }
       if (r.ok && j?.ok) return j;
+      if (r.ok && !j) return { ok: false, error: 'invalid_response' };
       return { ok: false, error: j?.error && r.status !== 404 ? j.error : `http${r.status}` };
     } catch (e) { return { ok: false, error: e?.name === 'AbortError' ? (ctl.signal.reason === 'cancelled' ? 'cancelled' : 'timeout') : 'network' }; } finally { clearTimeout(tm); active.delete(id); }
   }
   return {
-    async ask(text, lang, context) { const j = await post('/api/parse', { text, language: lang, ...(context ? { context } : {}) }, TIMEOUT.ask); return j.ok ? { ok: true, answer: cleanText(j.answer, lang), ...(j.structuredAnswer ? { structuredAnswer: j.structuredAnswer, followUps: j.structuredAnswer.followUps || [] } : {}), ...(j.followUpQuestion ? { followUpQuestion: j.followUpQuestion } : {}), ...(j.advisoryNote ? { advisoryNote: j.advisoryNote } : {}), ...(j.registrationNote ? { registrationNote: j.registrationNote } : {}) } : j; },
+    async ask(text, lang, context) {
+      const j = await post('/api/parse', { text, language: lang, ...(context ? { context } : {}) }, TIMEOUT.ask);
+      if (!j.ok) return j;
+      if (typeof j.answer !== 'string') return { ok: false, error: 'invalid_response' };
+      if (!j.answer.trim() && !j.followUpQuestion) return { ok: false, error: 'empty' };
+      return { ok: true, answer: cleanText(j.answer, lang), ...(j.structuredAnswer ? { structuredAnswer: j.structuredAnswer, followUps: j.structuredAnswer.followUps || [] } : {}), ...(j.followUpQuestion ? { followUpQuestion: j.followUpQuestion } : {}), ...(j.advisoryNote ? { advisoryNote: j.advisoryNote } : {}), ...(j.registrationNote ? { registrationNote: j.registrationNote } : {}) };
+    },
     async askWeather(text, forecast, lang, context) {
       const j = await post('/api/weather-answer', { text, forecast, language: lang, ...(context ? { context } : {}) }, TIMEOUT.ask);
       return j.ok ? { ok: true, answer: cleanText(j.answer, lang), followUpQuestion: j.followUpQuestion } : j;

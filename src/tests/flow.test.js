@@ -11,6 +11,7 @@ describe('flow', () => {
     expect(pending.awaiting).toBe('yesno'); expect(flow.pending).toMatchObject({ crop: 'sugarcane', activity: 'irrigation', date: T }); expect(store.list()).toHaveLength(0);
     expect(flow.handle('हो').saved).toBeTruthy(); expect(store.list()).toHaveLength(1);
   });
+  it('duplicate yes events save the pending entry only once', () => { const { flow, store } = mk(); flow.handle('आज उसाला पाणी दिले'); expect(store.list()).toHaveLength(0); expect(flow.handle('हो').saved).toBeTruthy(); expect(flow.handle('हो').saved).toBeFalsy(); expect(store.list()).toHaveLength(1); });
   it('entry -> confirm -> save -> recall', () => {
     const { flow, store } = mk();
     const a = flow.handle('कापसाला फवारणी केली'); expect(a.awaiting).toBe('yesno'); expect(a.reply).toContain('बरोबर आहे का');

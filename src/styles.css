@@ -54,3 +54,5 @@ select,select option,select optgroup{font-family:inherit;font-size:18px;line-hei
 .nav{position:fixed;left:0;right:0;bottom:0;z-index:10;background:#fff;box-shadow:0 -2px 8px #0003;display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
 .nav button{flex:1;max-width:130px;min-height:64px;border:0;background:none;color:#555;font:inherit;font-size:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;cursor:pointer;border-top:4px solid transparent}
 .nav button.on{color:var(--g);font-weight:700;border-top-color:var(--amber)}.nav button span:first-child{font-size:22px;line-height:1}
+
+.voice-confirm{flex:1 1 130px;min-width:130px}.voice-confirm-mic{min-height:60px!important;width:100%;font-size:18px}.voice-confirm p{flex:1 1 100%;margin:4px 0;font-size:16px}

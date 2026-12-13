@@ -92,6 +92,15 @@ export function parseLocalAmount(text) {
   return found && total > 0 ? total : null;
 }
 
+export function parseCorrectionAmount(text) {
+  const source = normalize(text);
+  const correctionMarkers = /(?:नाहीं?|नहीं|not|म्हणजे|instead|ऐवजी)/gu;
+  let marker; let last = -1;
+  while ((marker = correctionMarkers.exec(source))) last = marker.index + marker[0].length;
+  if (last >= 0) return parseLocalAmount(source.slice(last));
+  return parseLocalAmount(source);
+}
+
 export function parseLedgerText(text, today) {
   const s = normalize(text); if (!s) return null;
   const isIncome = contains(s, INCOME);

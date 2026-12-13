@@ -118,6 +118,9 @@ export function createAssistant({ flow, ai, getLang = () => 'mr', getWeatherFore
         };
         const answer = await startAdvisor({ prompt: text, context: privacyContext, request, onAiStart });
         if (answer.source !== 'ai-failed') return answer;
+        // A failed crop-problem request must stay an error with the retry action;
+        // a local fallback cannot stand in for the requested Gemini guidance.
+        if (cropRelated) return answer;
         if (!AI_OFF.includes(answer.error)) return answer;
         const fallback = flow.handle(text, conf);
         return { ...fallback, source: 'rule-fallback', aiOff: true };

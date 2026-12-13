@@ -50,17 +50,26 @@ const CROP_PROTECTION = [
   'कीट', 'कीड़े', 'कीटाणु', 'इल्ली', 'मक्खी', 'सफेदमक्खी', 'सफेद मक्खी', 'फफूंद', 'फफूंदनाशक', 'रोग', 'धब्बे', 'पीले', 'खरपतवार', 'खरपतवारनाशक', 'छिड़काव', 'कीटनाशक', 'दवा', 'एकीकृत', 'आईपीएम', 'पंजीकृत', 'पंजीकरण', 'स्वीकृत', 'लेबल', 'सुरक्षा', 'सावधानी', 'इस्तेमाल',
   'keet', 'keeda', 'kida', 'ali', 'kida-nashak', 'keetnashak', 'aushadh', 'favarn', 'fawarn', 'favarni', 'dav', 'rog', 'dag', 'tannashak', 'tana', 'suraksha', 'label vach', 'ipm', 'cibrc', 'cib&rc', 'registered',
 ];
-const YES = ['हो', 'होय', 'बरोबर', 'हां', 'हाँ', 'हा', 'yes', 'ho', 'ok'];
-const NO = ['नाही', 'नाहीं', 'नको', 'चूक', 'चुकीचे', 'चुकीचं', 'no', 'nahi'];
+const YES = ['हो', 'होय', 'बरोबर', 'बरोबर आहे', 'जतन करा', 'सेव्ह करा', 'हा', 'हां', 'हाँ', 'सही है', 'सेव करें', 'yes', 'confirm', 'save it', 'correct', 'ho', 'ok'];
+const NO = ['नाही', 'नाहीं', 'नहीं', 'नको', 'चूक', 'चुकीचे', 'चुकीचं', 'no', 'nahi', 'cancel', 'थांबा', 'रुकिए'];
+const hasPhrase = (text, values) => values.some((word) => (` ${text} `).includes(` ${normalize(word)} `));
+const onlyPhrases = (text, values) => {
+  let rest = ` ${text} `;
+  for (const phrase of [...values].sort((a, b) => b.length - a.length)) rest = rest.replaceAll(` ${normalize(phrase)} `, ' ');
+  return !rest.trim();
+};
 
 const has = (tokens, stems) => tokens.some((t) => stems.some((s) => t.startsWith(s)));
 const findAll = (tokens, table) => Object.keys(table).filter((k) => has(tokens, table[k]));
 
-/** 'yes' | 'no' | null. A "no" word always wins ("बरोबर नाही" = no). */
+/** 'yes' | 'no' | null. Mixed yes/no and amount-plus-yes are deliberately unclear. */
 export function parseConfirmation(text) {
-  const tokens = normalize(text).split(' ');
-  if (tokens.some((t) => NO.includes(t))) return 'no';
-  if (tokens.some((t) => YES.includes(t))) return 'yes';
+  const value = normalize(text); const yes = hasPhrase(value, YES); const no = hasPhrase(value, NO);
+  const numberWords = ['एक','दोन','तीन','चार','पाच','सहा','सात','आठ','नऊ','दहा','हजार','लाख','one','two','three','four','five','six','seven','eight','nine','ten','thousand','lakh'];
+  const hasNumber = /\d/u.test(value) || hasPhrase(value, numberWords);
+  if ((yes && no) || (yes && hasNumber)) return null;
+  if (no) return 'no';
+  if (yes && onlyPhrases(value, [...YES, 'कृपया', 'please'])) return 'yes';
   return null;
 }
 

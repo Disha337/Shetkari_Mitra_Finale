@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseLedgerText, parseLocalAmount, computeIncomeTotal } from '../lib/financeParser.js';
+import { parseLedgerText, parseLocalAmount, parseCorrectionAmount, computeIncomeTotal } from '../lib/financeParser.js';
 
 const TODAY = '2026-12-09';
 describe('local financial extraction (no network)', () => {
@@ -29,6 +29,8 @@ describe('local financial extraction (no network)', () => {
     expect(parseLedgerText('आज कांद्याचे बियाणे पंधराशे रुपयांना आणले', TODAY)).toMatchObject({ type: 'expense', amount: 1500, crop: 'onion', category: 'seeds' });
     expect(parseLedgerText('आज कापसाच्या खतासाठी अठराशे रुपये खर्च आला', TODAY)).toMatchObject({ type: 'expense', amount: 1800, crop: 'cotton', category: 'fertilizer' });
     expect(parseLocalAmount('दोन हजार पाचशे')).toBe(2500);
+    expect(parseLocalAmount('पाचशे')).toBe(500);
+    expect(parseCorrectionAmount('नाही, पंचवीस हजार नाही, तीस हजार')).toBe(30000);
     expect(parseLocalAmount('साडेतीन हजार')).toBe(3500);
     expect(parseLedgerText('खतासाठी खर्च झाला', TODAY)).toMatchObject({ amount: null, missing: ['amount', 'crop'] });
     expect(parseLocalAmount('आज कांद्याचे बियाणे आणले')).toBeNull();

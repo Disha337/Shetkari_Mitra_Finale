@@ -27,7 +27,7 @@ export function createSpeech({ synth = globalThis.speechSynthesis, Utterance = g
       u.lang = v ? v.lang : (SPEECH_LANG[lang] || 'mr-IN'); if (v) u.voice = v; u.rate = 0.9;
       let done = false; let tm;
       const fin = (ok) => { if (done) return; done = true; clearTimeout(tm); resolve(ok && my === token); };
-      tm = setTimeout(() => fin(true), 15000);
+      tm = setTimeout(() => { try { synth.cancel(); } catch { /* ignore */ } fin(false); }, 15000);
       u.onend = () => fin(true); u.onerror = () => fin(false);
       try { synth.speak(u); } catch { fin(false); }
     });
@@ -56,13 +56,13 @@ export const cancelSpeech = () => main.stop();
 export const speak = (text, lang) => main.speak(text, lang);
 
 /** One-shot recognition. kinds: silence | denied | network | unsupported | other */
-export function listen({ lang = 'mr', onInterim, onResult, onError }) {
+export function listen({ lang = 'mr', onInterim, onResult, onError, onStart, timeoutMs = 9000 }) {
   const SR = getSR(); if (!SR) { onError('unsupported'); return () => {}; }
   main.stop();
   const r = new SR(); r.lang = SPEECH_LANG[lang] || 'mr-IN'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
   let finished = false;
   const stop = () => { finished = true; clearTimeout(silence); try { r.abort(); } catch { /* ignore */ } };
-  const silence = setTimeout(() => { if (!finished) { stop(); onError('silence'); } }, 9000);
+  const silence = setTimeout(() => { if (!finished) { stop(); onError('silence'); } }, timeoutMs);
   r.onresult = (e) => {
     const res = e.results[e.results.length - 1]; const alt = res[0];
     if (!res.isFinal) { onInterim?.(alt.transcript); return; }
@@ -71,6 +71,6 @@ export function listen({ lang = 'mr', onInterim, onResult, onError }) {
   r.onerror = (e) => { if (finished) return; stop(); const k = e.error;
     onError(k === 'not-allowed' || k === 'service-not-allowed' ? 'denied' : k === 'network' ? 'network' : k === 'no-speech' ? 'silence' : 'other'); };
   r.onend = () => { if (!finished) { stop(); onError('silence'); } };
-  try { r.start(); } catch { stop(); onError('other'); }
+  try { r.start(); onStart?.(); } catch { stop(); onError('other'); }
   return stop;
 }

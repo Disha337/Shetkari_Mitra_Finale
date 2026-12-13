@@ -41,7 +41,7 @@ export const ADVISORIES = [
 const MATCHERS = [
   { crop: 'maize', cropRe: /maize|corn|मका|मक्य|मकई/u, problemRe: /fall\s*armyworm|armyworm|लष्करी\s*अळी|अळी|caterpillar|leaf\s*eating/u },
   { crop: 'gram', cropRe: /gram|chickpea|chana|हरभरा|चना/u, problemRe: /pod\s*borer|शेंग\s*अळी|फली\s*छेदक|अळी|caterpillar/u },
-  { crop: 'onion', cropRe: /onion|कांद|प्याज/u, problemRe: /thrips|थ्रिप्स|तुडतुडे|अळी/u },
+  { crop: 'onion', cropRe: /onion|कांद|प्याज/u, problemRe: /thrips|थ्रिप्स|तुडतुडे/u },
   { crop: 'cotton', cropRe: /cotton|कापूस|कापस|कपास/u, problemRe: /bollworm|pink\s*worm|बोंड\s*अळी|अळी|caterpillar/u },
   { crop: 'tomato', cropRe: /tomato|टोमॅटो|टमाटर/u, problemRe: /fruit\s*borer|फल\s*छेदक|फळ\s*पोखरण|अळी|caterpillar/u },
 ];
@@ -57,5 +57,27 @@ export function matchAdvisories(question, entries = ADVISORIES) {
 
 export function isCropProblemQuestion(question) {
   const text = String(question || '').toLowerCase();
-  return /pest|thrips|aphid|whitefly|disease|insect|worm|caterpillar|fungus|fungal|weed|symptom|problem|fungicide|herbicide|pesticide|insecticide|spray|ipm|registered|registration|label|अळी|कीड|किड|रोग|डाग|त्रास|कीटकनाशक|बुरशीनाशक|तणनाशक|फवार|नोंदण|लेबल|कीट|कीटनाशक|फफूंद|खरपतवार|छिड़काव|पंजीकृत|आईपीएम|समस्या|keet|keeda|kida|favar|aushadh|ipm/u.test(text);
+  return /pest|thrips|aphid|whitefly|white\s*fly|disease|insect|worm|caterpillar|fungus|fungal|weed|symptom|problem|yellow(?:ing)?|curl(?:ing)?|leaf\s*curl|fungicide|herbicide|pesticide|insecticide|spray|ipm|registered|registration|label|अळी|कीड|किड|रोग|डाग|त्रास|पिवळ|पिवळसर|वाकड|मुरड|पान.{0,12}(?:गळ|कुरळ|वाकड|पिवळ|मुरड)|पाती.{0,12}पिवळ|माशी|थ्रिप्स|कीटकनाशक|बुरशीनाशक|तणनाशक|फवार|नोंदण|लेबल|कीट|कीटनाशक|फफूंद|खरपतवार|छिड़काव|पंजीकृत|आईपीएम|समस्या|keet|keeda|kida|favar|aushadh|ipm/u.test(text);
+}
+
+// A chemical recommendation is eligible only if its record was checked recently
+// against a CIB&RC/PPQS official source and contains the complete label details.
+const OFFICIAL_SOURCE = /^https:\/\/(?:www\.)?(?:ppqs\.gov\.in|cibrc\.nic\.in)\//iu;
+export function isCurrentVerifiedChemicalAdvice(entry, now = new Date()) {
+  if (!entry || entry.verified !== true || !OFFICIAL_SOURCE.test(String(entry.source?.url || ''))) return false;
+  const checked = Date.parse(entry.lastChecked || ''); const current = now.getTime();
+  if (!Number.isFinite(checked) || checked > current || current - checked > 90 * 24 * 60 * 60 * 1000) return false;
+  const required = [entry.problem, entry.pesticideName, entry.formulation, entry.concentration, entry.waterVolume, entry.applicationMethod, entry.preHarvestInterval, entry.source?.name, entry.source?.year];
+  return required.every((value) => String(value ?? '').trim())
+    && Array.isArray(entry.actives) && entry.actives.length > 0
+    && entry.actives.every((active) => String(active?.name || '').trim() && String(active?.dose || '').trim() && String(active?.doseUnit || '').trim())
+    && Array.isArray(entry.safetyNotes) && entry.safetyNotes.length > 0;
+}
+
+export function verifiedChemicalAdviceForQuestion(question, crop, entries = ADVISORIES, now = new Date()) {
+  if (!crop) return [];
+  const text = String(question || '').toLocaleLowerCase();
+  return entries.filter((entry) => isCurrentVerifiedChemicalAdvice(entry, now)
+    && entry.crop === crop
+    && (Array.isArray(entry.problemAliases) ? entry.problemAliases : [entry.problem]).some((alias) => String(alias || '').trim() && text.includes(String(alias).toLocaleLowerCase())));
 }

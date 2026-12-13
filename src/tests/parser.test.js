@@ -84,7 +84,7 @@ describe('intents', () => {
 
 describe('confirmation', () => {
   it.each([['हो', 'yes'], ['होय', 'yes'], ['बरोबर', 'yes'], ['हां', 'yes'], ['हा', 'yes'],
-    ['नाही', 'no'], ['नको', 'no'], ['चूक', 'no'], ['बरोबर नाही', 'no'], ['कदाचित', null]])('%s', (s, r) => expect(parseConfirmation(s)).toBe(r));
+    ['नाही', 'no'], ['नको', 'no'], ['चूक', 'no'], ['बरोबर नाही', null], ['कदाचित', null], ['हाँ', 'yes'], ['सही है', 'yes'], ['सेव करें', 'yes'], ['Confirm', 'yes'], ['Save it', 'yes'], ['Cancel', 'no'], ['Yes 4000', null], ['yes, weather tomorrow', null]])('%s', (s, r) => expect(parseConfirmation(s)).toBe(r));
 });
 
 describe('storage + recall', () => {

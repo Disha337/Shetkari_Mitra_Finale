@@ -131,7 +131,7 @@ describe('other screens render', () => {
     expect(renderToString(<WeatherPanel view={{ loading: true }} tr={tr} lang="mr" onRefresh={noop} />)).toContain(tr('weather.loading'));
   });
   it('confirm card: save disabled until complete; selects present', () => {
-    const h = renderToString(<ConfirmCard pending={{ crop: null, activity: 'spraying', date: '2026-12-07' }} ready={false} saving={false} tr={tr} lang="mr" onEdit={noop} onSave={noop} onCancel={noop} />); expect(h).toMatch(/disabled=""[^>]*>[^<]*✅/); expect(h).toContain('<select');
+    const h = renderToString(<ConfirmCard pending={{ crop: null, activity: 'spraying', date: '2026-12-07' }} ready={false} saving={false} tr={tr} lang="mr" onEdit={noop} onSave={noop} onCancel={noop} />); expect(h).toMatch(/disabled=""[^>]*>[^<]*✅/); expect(h).toContain('<select'); expect(h).toContain(tr('voiceConfirm.answer')); expect(h).toContain('voice-confirm-mic');
     expect(renderToString(<ConfirmCard pending={{ crop: 'cotton', activity: 'spraying', date: '2026-12-07' }} ready saving tr={tr} lang="mr" onEdit={noop} onSave={noop} onCancel={noop} />)).toContain(tr('diary.saving'));
   });
   it('reminder card has add, later and opt-out', () => { const h = renderToString(<ReminderCard tr={tr} onAdd={noop} onLater={noop} onOptOut={noop} />); for (const k of ['reminder.text', 'reminder.add', 'reminder.later', 'reminder.optout']) expect(h).toContain(tr(k)); });

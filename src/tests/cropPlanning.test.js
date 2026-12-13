@@ -19,6 +19,6 @@ describe('crop planning intent', () => {
   });
   it('does not route ordinary crop questions to crop planning and resolves local crop names', () => {
     expect(detectCropPlanningQuestion('What is a maize leaf symptom?')).toBeNull();
-    expect(cropIdFromName('प्याज')).toBe('onion'); expect(cropIdFromName('Maize')).toBe('maize'); expect(cropIdFromName('unknown plant')).toBeNull();
+    expect(cropIdFromName('प्याज')).toBe('onion'); expect(cropIdFromName('Maize')).toBe('maize'); expect(cropIdFromName('chilli leaves curling')).toBe('chilli'); expect(cropIdFromName('मिरचीची पाने')).toBe('chilli'); expect(cropIdFromName('unknown plant')).toBeNull();
   });
 });

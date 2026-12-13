@@ -3,7 +3,9 @@ import { addDays, todayISO } from '../lib/dateUtils.js';
 import { listen, getSR, speech } from '../lib/speech.js';
 import { CROPS, ACTS, cropName, actName, ordLabel, dateText, filterByCrop } from '../lib/format.js';
 import { parse } from '../lib/parser.js';
-import { parseLedgerText, parseLocalAmount, computeIncomeTotal } from '../lib/financeParser.js';
+import { parseLedgerText, parseLocalAmount, parseCorrectionAmount, computeIncomeTotal } from '../lib/financeParser.js';
+import { classifyConfirmation, createSaveOnce, amountForSpeech, applyFinanceVoiceCorrection } from '../lib/voiceConfirmation.js';
+import { VoiceConfirmationControls } from './VoiceConfirmationControls.jsx';
 import { totals } from '../lib/ledger.js';
 import { filterLedger, cropBreakdown, topCropRows, ledgerObservations } from '../lib/ledgerSummary.js';
 
@@ -84,12 +86,12 @@ export function selectTransactionRows(records = [], { period = 'month', crop = '
     .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
 }
 
-function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode, initialLedgerText, onInitialLedgerTextConsumed }) {
+function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode, voiceConfirmationEnabled = false, initialLedgerText, onInitialLedgerTextConsumed }) {
   const [type, setType] = useState('expense'); const [amount, setAmount] = useState(''); const [note, setNote] = useState(''); const [date, setDate] = useState(todayISO()); const [quantity, setQuantity] = useState(''); const [unit, setUnit] = useState(''); const [pricePerUnit, setPricePerUnit] = useState('');
   const [crop, setCrop] = useState('other'); const [category, setCategory] = useState('other'); const [pending, setPending] = useState(null); const [voiceText, setVoiceText] = useState(initialLedgerText || '');
   const [err, setErr] = useState(''); const [saving, setSaving] = useState(false); const [aiBusy, setAiBusy] = useState(false); const [retryable, setRetryable] = useState(false); const [del, setDel] = useState(null); const [period, setPeriod] = useState('month'); const [filterCrop, setFilterCrop] = useState(''); const [transactionType, setTransactionType] = useState('all'); const [captureOpen, setCaptureOpen] = useState(Boolean(initialLedgerText)); const [editId, setEditId] = useState(null); const [editForm, setEditForm] = useState(null);
   const [view, setView] = useState('summary'); const [transactionLimit, setTransactionLimit] = useState(10); const [showAllExpenseCrops, setShowAllExpenseCrops] = useState(false); const [showAllIncomeCrops, setShowAllIncomeCrops] = useState(false); const [expandedCrop, setExpandedCrop] = useState(''); const [showAllCropExpense, setShowAllCropExpense] = useState(false); const [showAllCropIncome, setShowAllCropIncome] = useState(false);
-  const stop = useRef(null); const saveLock = useRef(false); const aiController = useRef(null);
+  const stop = useRef(null); const saveLock = useRef(createSaveOnce()); const aiController = useRef(null); const voiceId = useRef(0); const [pendingVoiceKey, setPendingVoiceKey] = useState('');
   useEffect(() => { if (!initialLedgerText) return; setCaptureOpen(true); setVoiceText(initialLedgerText); onInitialLedgerTextConsumed?.(); }, [initialLedgerText, onInitialLedgerTextConsumed]);
   const filtered = filterLedger(recs, { period, crop: filterCrop, today: todayISO() });
   const tot = totals(filtered); const rs = selectTransactionRows(recs, { period, crop: filterCrop, type: transactionType, today: todayISO() });
@@ -102,15 +104,29 @@ function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode, 
   const activities = [...entries].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt).slice(0, 12);
   const observations = ledgerObservations(filtered, LEDGER_CROPS, labels, Object.fromEntries([...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES].map((c) => [c, tr(`ledger.category.${c}`)])));
   const amountValue = (value) => { const parsed = parseLocalAmount(String(value ?? '')); return parsed ?? Number(String(value ?? '').replaceAll(',', '')); };
-  const saveConfirmed = () => { if (saveLock.current || !pending || !(amountValue(pending.amount) > 0) || !pending.crop || !pending.date || pending.amountMismatch) return; saveLock.current = true; setSaving(true); const r = ledger.add({ ...pending, amount: amountValue(pending.amount), quantity: pending.quantity ? Number(pending.quantity) : undefined, pricePerUnit: pending.pricePerUnit ? Number(pending.pricePerUnit) : undefined, confirmed: true });
-    if (!r) setErr(tr('ledger.badAmount')); else { setPending(null); setAmount(''); setNote(''); setQuantity(''); setUnit(''); setPricePerUnit(''); setVoiceText(''); refresh(); }
-    setSaving(false); saveLock.current = false; };
+  const saveConfirmed = () => { if (saveLock.current.used) return { done: true }; if (!pending || !['expense', 'income'].includes(pending.type) || !(amountValue(pending.amount) > 0) || !pending.crop || !pending.date || pending.amountMismatch) return null; setSaving(true); const r = saveLock.current.run(() => ledger.add({ ...pending, amount: amountValue(pending.amount), quantity: pending.quantity ? Number(pending.quantity) : undefined, pricePerUnit: pending.pricePerUnit ? Number(pending.pricePerUnit) : undefined, confirmed: true }));
+    if (!r) { saveLock.current.reset(); setErr(tr('ledger.saveFailed')); } else { setPending(null); setAmount(''); setNote(''); setQuantity(''); setUnit(''); setPricePerUnit(''); setVoiceText(''); refresh(); if (voiceConfirmationEnabled && !speech.muted) void speech.speak(tr(pending.type === 'income' ? 'ledger.savedIncome' : 'ledger.savedExpense'), lang); }
+    setSaving(false); return r ? { done: true } : { failed: true }; };
+  const financeVoiceResult = (transcript) => {
+    const decision = classifyConfirmation(transcript);
+    if (decision === 'yes') { const saved = saveConfirmed(); return saved?.failed ? { done: true } : saved || { prompt: tr('voiceConfirm.saveFailed') }; }
+    if (decision === 'cancel') { void speech.speak(tr('ledger.cancelledNotSaved'), lang); setPending(null); return { done: true }; }
+    const updated = applyFinanceVoiceCorrection(pending, transcript, todayISO());
+    if (updated) {
+      setPending(updated);
+      return { prompt: tr('voiceConfirm.financePrompt', { type: tr(`ledger.${updated.type}`), amount: amountForSpeech(updated.amount, lang), crop: tr(updated.crop === 'other' ? 'crop.other' : `crop.${updated.crop}`), category: tr(`ledger.category.${updated.category || 'other'}`), date: updated.date === todayISO() ? tr('diary.today') : updated.date }), resetAttempts: true };
+    }
+    if (decision === 'no') { void speech.speak(tr('ledger.cancelledNotSaved'), lang); setPending(null); return { done: true }; }
+    return { prompt: decision === 'change' ? tr('voiceConfirm.askCorrection') : tr('voiceConfirm.retry') };
+  };
   const saveEdit = () => { if (!editId || !editForm || !(amountValue(editForm.amount) > 0) || !editForm.crop || !editForm.date) return; const saved = ledger.update(editId, { ...editForm, amount: amountValue(editForm.amount) }); if (!saved) { setErr(tr('ledger.badAmount')); return; } setEditId(null); setEditForm(null); refresh(); };
-  const prepare = (candidate) => { setErr(''); if (!candidate || !['expense', 'income'].includes(candidate.type)) { setErr(tr('ledger.notFinance')); return; } setPending({ ...candidate, amount: candidate.amount || '', crop: candidate.crop || '', confirmed: false }); };
+  const prepare = (candidate) => { setErr(''); if (!candidate || (candidate.type && !['expense', 'income'].includes(candidate.type))) { setErr(tr('ledger.notFinance')); return; } saveLock.current.reset(); voiceId.current += 1; setPendingVoiceKey(String(voiceId.current)); setPending({ ...candidate, type: candidate.type || '', amount: candidate.amount || '', crop: candidate.crop || '', confirmed: false }); };
   const extractText = async (raw) => {
     if (aiController.current || !raw.trim()) return;
     const p = parseLedgerText(raw, todayISO());
-    if (p?.amount && p?.type) { prepare(p); return; }
+    if (p?.type) { prepare(p); if (!p.amount && !p.crop) setErr(tr('ledger.needAmountAndCrop')); else if (!p.amount) setErr(tr('ledger.needAmount')); else if (!p.crop) setErr(tr('ledger.needCrop')); return; }
+    const spokenAmount = parseLocalAmount(raw);
+    if (spokenAmount) { const details = parse(raw, todayISO()); prepare({ type: '', amount: spokenAmount, crop: details.crop || '', category: 'other', date: details.date || todayISO(), dateFound: details.dateFound, note: String(raw).trim().slice(0, 120), sourceText: String(raw).trim().slice(0, 300) }); setErr(tr('ledger.needType')); return; }
     const controller = new AbortController(); aiController.current = controller; setAiBusy(true); setErr(''); setRetryable(false);
     let timedOut = false;
     try {
@@ -131,7 +147,8 @@ function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode, 
   };
   const cancelAI = () => { aiController.current?.abort(); aiController.current = null; setAiBusy(false); setErr(''); setRetryable(false); };
   const parseVoiceText = () => extractText(voiceText);
-  const voice = () => { if (!getSR()) { setErr(tr('home.noSpeech')); return; } setVoiceText(''); setPending(null); setErr(''); stop.current?.(); stop.current = listen({ lang, onInterim: setVoiceText, onResult: (v) => { setVoiceText(v); void extractText(v); }, onError: () => setErr(tr('err.other')) }); };
+  const [captureVoiceState, setCaptureVoiceState] = useState('idle');
+  const voice = () => { if (!getSR()) { setCaptureVoiceState('fallback'); setErr(tr('home.noSpeech')); return; } setVoiceText(''); setPending(null); setErr(''); speech.stop(); stop.current?.(); setCaptureVoiceState('listening'); stop.current = listen({ lang, onInterim: setVoiceText, onStart: () => setCaptureVoiceState('listening'), onResult: (v) => { setVoiceText(v); setCaptureVoiceState('processing'); void extractText(v).finally(() => setCaptureVoiceState('idle')); }, onError: (kind) => { setCaptureVoiceState('fallback'); setErr(tr(kind === 'denied' ? 'voiceConfirm.denied' : kind === 'unsupported' ? 'voiceConfirm.unsupported' : 'voiceConfirm.fallback')); } }); };
   const hasDemoRecords = recs.some((row) => row.demo === true || row.sample === true);
   const speakSummary = () => speech.speak(`${tr('ledger.totalIncome')} ${inr(tot.income)}. ${tr('ledger.totalExpense')} ${inr(tot.expense)}. ${tr('ledger.recordedDifference')} ${inr(tot.balance)}. ${tr('ledger.recordCount', { n: tot.count })}.${hasDemoRecords ? ` ${tr('demo.includedInTotals')}` : ''}`, lang);
   const categories = pending?.type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
@@ -158,6 +175,7 @@ function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode, 
     <button type="button" className="b big" onClick={() => setCaptureOpen((open) => !open)}>＋ {tr('ledger.addRecord')}</button>
     {captureOpen && <section className="card"><h3>{tr('ledger.voiceOrText')}</h3><label className="fld">{tr('ledger.sayIt')}<textarea rows={2} value={voiceText} onChange={(e) => setVoiceText(e.target.value)} placeholder={tr('ledger.example')} /></label>
       <div className="row"><button type="button" className="b" disabled={aiBusy} onClick={voice}>🎤 {tr('ledger.speak')}</button><button type="button" className="b light" disabled={!voiceText.trim() || aiBusy} onClick={parseVoiceText}>{tr('ledger.review')}</button></div>
+      {captureVoiceState !== 'idle' && <p className="small" role="status">{tr(`voiceConfirm.${captureVoiceState}`)}</p>}
       {aiBusy && <div className="working" role="status"><p>{tr('ledger.aiWorking')}</p><button type="button" className="b no" onClick={cancelAI}>{tr('ledger.aiCancel')}</button></div>}
       {err && <p className="small err" role="alert">{err}</p>}{!aiBusy && retryable && err === tr('ledger.aiFailed') && <button type="button" className="b light" onClick={parseVoiceText}>{tr('ledger.aiRetry')}</button>}
     </section>}
@@ -198,7 +216,7 @@ function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode, 
       <label className="fld">{tr('ledger.note')}<input value={note} maxLength={120} onChange={(e) => setNote(e.target.value)} /></label><label className="fld">{tr('ledger.date')}<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
       <button type="button" className="b" disabled={!date || !((type === 'income' ? computeIncomeTotal(amountValue(amount), quantity, unit, pricePerUnit) : amountValue(amount)) > 0)} onClick={() => prepare({ type, amount: type === 'income' ? computeIncomeTotal(amountValue(amount), quantity, unit, pricePerUnit) : amountValue(amount), crop, category, note, date, ...(type === 'income' ? { quantity, unit, pricePerUnit } : {}) })}>{tr('ledger.review')}</button>
     </details>
-    {pending && <section className="card confirm"><h3>{tr('ledger.confirmTitle')}</h3>
+    {pending && <section className="card confirm"><h3>{tr('voiceConfirm.reviewHeading')}</h3><p className="small">{pending.type ? tr('voiceConfirm.financePrompt', { type: tr(`ledger.${pending.type}`), amount: amountForSpeech(pending.amount, lang), crop: trCrop(pending.crop || 'other'), category: tr(`ledger.category.${pending.category || 'other'}`), date: `${pending.date === todayISO() ? tr('diary.today') : pending.date || ''}${pending.dateFound === false ? ` — ${tr('ledger.dateDefaultNotice')}` : ''}` }) : tr('ledger.needType')}</p>{pending.sourceText && <p className="small">{tr('diary.originalText')}: {pending.sourceText}</p>}{err && <p className="small err" role="alert">{err}</p>}
       <div className="fld"><span>{tr('ledger.type')}</span><div className="seg type-choice" role="group" aria-label={tr('ledger.type')}>{['expense', 'income'].map((kind) => <button key={kind} type="button" aria-pressed={pending.type === kind} className={pending.type === kind ? 'on' : ''} onClick={() => setPending({ ...pending, type: kind, category: 'other' })}>{tr(`ledger.${kind}`)}</button>)}</div></div>
       <label className="fld">{tr('ledger.amount')}<input inputMode="decimal" value={pending.amount ?? ''} onChange={(e) => setPending({ ...pending, amount: e.target.value, amountMismatch: false })} /></label>
       {pending.type === 'income' && <><label className="fld">{tr('ledger.quantity')}<input inputMode="decimal" value={pending.quantity ?? ''} onChange={(e) => setPending({ ...pending, quantity: e.target.value })} /></label><label className="fld">{tr('ledger.unit')}<select value={pending.unit ?? ''} onChange={(e) => setPending({ ...pending, unit: e.target.value })}><option value="">{tr('diary.choose')}</option>{['kg', 'quintal', 'tonne', 'bag'].map((u) => <option key={u} value={u}>{tr(`ledger.unit.${u}`)}</option>)}</select></label><label className="fld">{tr('ledger.pricePerUnit')}<input inputMode="decimal" value={pending.pricePerUnit ?? ''} onChange={(e) => setPending({ ...pending, pricePerUnit: e.target.value })} /></label></>}
@@ -206,9 +224,23 @@ function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode, 
       <label className="fld">{tr('ledger.crop')}<select value={pending.crop || ''} onChange={(e) => setPending({ ...pending, crop: e.target.value })}><option value="">{tr('diary.choose')}</option>{LEDGER_CROPS.map((c) => <option key={c} value={c}>{trCrop(c)}</option>)}</select></label>
       <label className="fld">{tr('ledger.category')}<select value={categories.includes(pending.category) ? pending.category : 'other'} onChange={(e) => setPending({ ...pending, category: e.target.value })}>{categories.map((c) => <option key={c} value={c}>{tr(`ledger.category.${c}`)}</option>)}</select></label>
       <label className="fld">{tr('ledger.note')}<input value={pending.note || ''} maxLength={120} onChange={(e) => setPending({ ...pending, note: e.target.value })} /></label>
-      <label className="fld">{tr('ledger.date')}<input type="date" value={pending.date || ''} onChange={(e) => setPending({ ...pending, date: e.target.value })} /></label>
+      <label className="fld">{tr('ledger.date')}<input type="date" value={pending.date || ''} onChange={(e) => setPending({ ...pending, date: e.target.value, dateFound: true })} /></label>
       {pending.dateFound === false && <p className="small">{tr('ledger.dateDefaultNotice')}</p>}
-      <div className="row"><button type="button" className="b" disabled={saving || !(amountValue(pending.amount) > 0) || !pending.crop || !pending.date || pending.amountMismatch} onClick={saveConfirmed}>{saving ? tr('diary.saving') : `✅ ${tr('ledger.confirmSave')}`}</button><button type="button" className="b no" disabled={saving} onClick={() => setPending(null)}>{tr('diary.cancel')}</button></div>
+      <div className="row">
+        <VoiceConfirmationControls
+          enabled={voiceConfirmationEnabled}
+          ready={!!pending && ['expense', 'income'].includes(pending.type) && amountValue(pending.amount) > 0 && !!pending.crop && !!pending.date && !pending.amountMismatch}
+          autoKey={pendingVoiceKey} lang={lang} tr={tr}
+          prompt={pending.type ? tr('voiceConfirm.financePrompt', {
+            type: tr(`ledger.${pending.type}`), amount: amountForSpeech(pending.amount, lang), crop: trCrop(pending.crop || 'other'),
+            category: tr(`ledger.category.${pending.category || 'other'}`),
+            date: `${pending.date === todayISO() ? tr('diary.today') : pending.date || ''}${pending.dateFound === false ? ` — ${tr('ledger.dateDefaultNotice')}` : ''}`,
+          }) : tr('ledger.needType')}
+          retryPrompt={tr('voiceConfirm.retry')} onResult={financeVoiceResult}
+        />
+        <button type="button" className="b" disabled={saving || !['expense', 'income'].includes(pending.type) || !(amountValue(pending.amount) > 0) || !pending.crop || !pending.date || pending.amountMismatch} onClick={saveConfirmed}>{saving ? tr('diary.saving') : `✅ ${tr('ledger.confirmSave')}`}</button>
+        <button type="button" className="b no" disabled={saving} onClick={() => setPending(null)}>{tr('diary.cancel')}</button>
+      </div>
     </section>}
     {err && !captureOpen && <p className="small err" role="alert">{err}</p>}
     <section className="card"><h3>{tr('ledger.transactions')}</h3><div className="fld"><span>{tr('ledger.type')}</span><div className="seg type-choice" role="group" aria-label={tr('ledger.type')}>{['all', 'expense', 'income'].map((kind) => <button key={kind} type="button" aria-pressed={transactionType === kind} className={transactionType === kind ? 'on' : ''} onClick={() => { setTransactionType(kind); setTransactionLimit(10); }}>{tr(kind === 'all' ? 'ledger.allTypes' : `ledger.${kind}`)}</button>)}</div></div>{rs.length ? <>{visibleTransactions.map((r) => (<div key={r.id} className="entry col"><div className="khrow"><span>{r.date} · {tr(`ledger.${r.type}`)} · {trCrop(r.crop || 'other')} · {tr(`ledger.category.${r.category || 'other'}`)}{r.note ? ` · ${r.note}` : ''}{r.quantity != null ? ` · ${r.quantity} ${tr(`ledger.unit.${r.unit || 'kg'}`)}` : ''}{r.pricePerUnit != null ? ` · ${tr('ledger.pricePerUnit')}: ${inr(r.pricePerUnit)}` : ''} {(r.demo || r.sample) && <span className="tag">{tr('demo.tag')}</span>}</span><b className={r.type === 'income' ? 'inc' : 'exp'}>{inr(r.amount)}</b></div>
@@ -217,14 +249,14 @@ function LedgerPanel({ ledger, recs, entries = [], refresh, tr, lang, demoMode, 
   </>;
 }
 
-export function DiaryScreen({ entries, store, ledger, ledgerRecs, refresh, refreshLedger, tr, lang, tab, setTab, demoMode = false, hasDemoData = false, demoNoticeVisible = true, onDismissDemoNotice, initialLedgerText = '', onInitialLedgerTextConsumed }) {
+export function DiaryScreen({ entries, store, ledger, ledgerRecs, refresh, refreshLedger, tr, lang, tab, setTab, demoMode = false, hasDemoData = false, demoNoticeVisible = true, onDismissDemoNotice, voiceConfirmationEnabled = false, initialLedgerText = '', onInitialLedgerTextConsumed }) {
   const [crop, setCrop] = useState(''); const [date, setDate] = useState(''); const [query, setQuery] = useState(''); const [entryLimit, setEntryLimit] = useState(10);
   const list = [...filterByCrop(entries, crop)].filter((e) => (!date || e.date === date) && (!query || `${e.note || ''} ${e.activity} ${e.crop}`.toLowerCase().includes(query.toLowerCase()))).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
   return (<>
     <h2>📒 {tr('diary.title')}</h2>
     <div className="seg tabs" role="tablist"><button type="button" role="tab" aria-selected={tab === 'entries'} className={tab === 'entries' ? 'on' : ''} onClick={() => setTab('entries')}>{tr('diary.tabEntries')}</button><button type="button" role="tab" aria-selected={tab === 'ledger'} className={tab === 'ledger' ? 'on' : ''} onClick={() => setTab('ledger')}>{tr('diary.tabLedger')}</button></div>
     {hasDemoData && demoNoticeVisible && <p className="banner demo-notice" role="status">{tr('demo.notice')} <button className="linkbtn" type="button" onClick={onDismissDemoNotice}>{tr('common.dismiss')}</button></p>}
-    {tab === 'ledger' ? <LedgerPanel ledger={ledger} recs={ledgerRecs} entries={entries} refresh={refreshLedger} tr={tr} lang={lang} demoMode={demoMode} initialLedgerText={initialLedgerText} onInitialLedgerTextConsumed={onInitialLedgerTextConsumed} /> : <>
+    {tab === 'ledger' ? <LedgerPanel ledger={ledger} recs={ledgerRecs} entries={entries} refresh={refreshLedger} tr={tr} lang={lang} demoMode={demoMode} voiceConfirmationEnabled={voiceConfirmationEnabled} initialLedgerText={initialLedgerText} onInitialLedgerTextConsumed={onInitialLedgerTextConsumed} /> : <>
       <DiaryCapture store={store} refresh={refresh} tr={tr} lang={lang} />
       <details className="card diary-filters"><summary>{tr('diary.filters')}</summary>
         <label className="fld">{tr('diary.search')}<select value={crop} onChange={(e) => setCrop(e.target.value)}><option value="">{tr('diary.all')}</option>{CROPS.map((c) => <option key={c} value={c}>{cropName(lang, c)}</option>)}</select></label>

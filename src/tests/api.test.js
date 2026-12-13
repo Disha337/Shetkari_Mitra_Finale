@@ -46,6 +46,59 @@ describe('Gemini request shape (mocked network only)', () => {
 });
 describe('/api/parse', () => {
   it.each([
+    ['माझ्या कांद्याला अळी झाली आहे, काय करू?', 'onion'],
+    ['कांद्याच्या पाती पिवळ्या पडत आहेत.', 'onion'],
+    ['काकडीच्या पानांना अळी लागली आहे.', 'cucumber'],
+    ['टोमॅटोच्या पानांवर पांढरी माशी आहे.', 'tomato'],
+    ['कापसाची पाने वाकडी होत आहेत.', 'cotton'],
+  ])('routes the Marathi crop problem to Gemini with crop-specific practical guidance rules: %s', async (question, crop) => {
+    const f = vi.fn(async () => advisorGem({ answer: 'पानांच्या खालच्या बाजूची पाहणी करा आणि बाधित भागाची नोंद ठेवा.' }));
+    const r = await run(parse, { text: question, language: 'mr', context: { today: '2026-12-13' } }, f);
+    expect(r.code).toBe(200); expect(f).toHaveBeenCalledTimes(1);
+    const request = JSON.parse(f.mock.calls[0][1].body); const modelInput = JSON.parse(request.input);
+    expect(modelInput.question).toBe(question); expect(modelInput.context?.crop).toBe(crop);
+    expect(request.system_instruction).toContain('Identify the likely pest or disease');
+    expect(request.system_instruction).toContain('Include at least one low-risk action now');
+    expect(request.system_instruction).toContain('only pesticide names, active ingredients');
+    expect(modelInput.verifiedChemicalAdvice).toEqual([]);
+    if (/अळी|white\s*fly|whitefly/u.test(question)) expect(r.body.advisoryNote).toBeTruthy();
+  });
+  it('shows the explicit onion registration and dose limitation in Marathi, Hindi and English', async () => {
+    const questions = { mr: 'माझ्या कांद्याला अळी झाली आहे, काय करू?', hi: 'प्याज पर कीड़े हैं, क्या करूँ?', en: 'What should I do about onion pests?' };
+    const expected = {
+      mr: 'या समस्येसाठी योग्य औषधाची अधिकृत नोंदणी आणि मात्रा सध्या पडताळता आली नाही.',
+      hi: 'उपयुक्त दवा का आधिकारिक पंजीकरण और मात्रा अभी सत्यापित नहीं हो सकी।',
+      en: 'official registration and dose for a suitable medicine for this problem could not be verified',
+    };
+    for (const language of ['mr', 'hi', 'en']) {
+      const response = await run(parse, { text: questions[language], language }, async () => advisorGem({ answer: 'Inspect the affected leaves and ask KVK.' }));
+      expect(response.code).toBe(200); expect(response.body.advisoryNote).toContain(expected[language]);
+    }
+  });
+  it.each([
+    ['कांद्याच्या पाती पिवळ्या पडत आहेत, काय उपाय करावा?', 'onion', 'मातीतील ओलावा व मुळांची स्थिती तपासा; बाधित भागाची पाहणी करा.'],
+    ['कांद्याच्या पानांवर अळीने नुकसान केले आहे, काय करू?', 'onion', 'पानांच्या घड्या तपासा आणि अळीचा फोटो किंवा नमुना ओळखीसाठी जतन करा.'],
+    ['टोमॅटोवर पांढरी माशी दिसते, काय करावे?', 'tomato', 'पानांच्या खालच्या बाजूची पाहणी करा आणि ബാധित झाडांची संख्या नोंदवा.'],
+    ['काकडीची पाने पिवळी पडत आहेत, काय उपाय करावा?', 'cucumber', 'मातीचा निचरा आणि पानांच्या खालची बाजू तपासा.'],
+    ['मिरचीची पाने कुरळे होत आहेत, काय कारण असू शकते?', 'chilli', 'नवीन व जुन्या पानांची तुलना करा आणि किडी किंवा विषाणूची लक्षणे तपासा.'],
+  ])('requests a practical Marathi Gemini answer for %s', async (question, crop, answer) => {
+    const f = vi.fn(async () => advisorGem({ answer }));
+    const response = await run(parse, { text: question, language: 'mr', context: { today: '2026-12-13' } }, f);
+    expect(response.code).toBe(200); expect(response.body.answer).toContain(answer);
+    const request = JSON.parse(f.mock.calls[0][1].body); const input = JSON.parse(request.input);
+    expect(input.question).toBe(question); expect(input.context.crop).toBe(crop); expect(input.verifiedChemicalAdvice).toEqual([]);
+    expect(request.system_instruction).toContain('Give at least one low-risk action now');
+    expect(response.body.answer).not.toMatch(/\b(?:Roundup|Fipronil|imidacloprid)\b|मिली प्रति लिटर/u);
+  });
+  it('passes only a fresh official crop and pest label record for a matching chemical question', async () => {
+    const advice = { crop: 'tomato', problem: 'tomato whitefly', problemAliases: ['whitefly'], verified: true, lastChecked: new Date().toISOString(), pesticideName: 'Verified test active', formulation: 'EC', concentration: '10%', waterVolume: '500 L/ha', applicationMethod: 'foliar application', preHarvestInterval: '7 days', safetyNotes: ['Wear gloves and eye protection.'], actives: [{ name: 'Verified test active', dose: '100', doseUnit: 'mL/ha' }], source: { name: 'PPQS test label', year: 2026, url: 'https://ppqs.gov.in/test-label.pdf' } };
+    const answer = 'Likely whitefly. Verified test active, 10%, EC; 100 mL/ha in 500 L/ha by foliar application. Pre-harvest interval: 7 days. Wear gloves and eye protection. Source: PPQS test label 2026 https://ppqs.gov.in/test-label.pdf.';
+    const f = vi.fn(async () => advisorGem({ answer }));
+    const response = await run(parse, { text: 'Tomato whitefly', language: 'en' }, f, { GEMINI_API_KEY: KEY }, { verifiedAdvice: [advice] });
+    const input = JSON.parse(JSON.parse(f.mock.calls[0][1].body).input);
+    expect(response.code).toBe(200); expect(input.verifiedChemicalAdvice).toEqual([advice]); expect(response.body.answer).toContain('100 mL/ha'); expect(response.body.advisoryNote).toBeUndefined();
+  });
+  it.each([
     ['en', 'What is the current mandi rate for onion?', 'current scheme'],
     ['mr', 'आजचा कांद्याचा बाजारभाव काय आहे?', 'थेट वेब पडताळणी'],
     ['hi', 'आज प्याज का मंडी भाव क्या है?', 'लाइव वेब जाँच'],
@@ -92,6 +145,13 @@ describe('/api/parse', () => {
     expect(JSON.stringify(modelInput)).not.toMatch(/999999|private free text|private conversation|cotton/);
     expect(req.system_instruction).toContain('one short clarifying question');
   });
+  it('keeps a valid Gemini answer visible when it also returns a clarification', async () => {
+    const r = await run(parse, { text: 'कांद्याच्या पाती पिवळ्या पडत आहेत, काय उपाय करावा?', language: 'mr' }, async () => gem({ summary: 'पाण्याचा निचरा आणि मुळांची स्थिती तपासा.', sections: [{ heading: 'तात्काळ उपाय', points: ['शेतात पाणी साचू देऊ नका.'] }], followUps: ['समस्या किती क्षेत्रात आहे?'], needsClarification: 'कांदा कोणत्या वाढीच्या टप्प्यात आहे?' }));
+    expect(r.code).toBe(200);
+    expect(r.body.answer).toContain('पाण्याचा निचरा आणि मुळांची स्थिती तपासा.');
+    expect(r.body.followUpQuestion).toBeUndefined();
+    expect(r.body.structuredAnswer.needsClarification).toBe('कांदा कोणत्या वाढीच्या टप्प्यात आहे?');
+  });
   it('omits all diary and financial context from a general question even if the client sends it', async () => {
     const f = vi.fn(async () => advisorGem({ answer: 'Improve soil structure with locally available organic matter and seek soil testing guidance.' }));
     await run(parse, { text: 'How can I improve soil health?', language: 'en', context: { recordedFinanceByCrop: { cotton: { income: 99999 } }, recentActivities: [{ crop: 'cotton', activity: 'spray', note: 'private' }], recentConversation: [{ text: 'private chat' }] } }, f);
@@ -129,10 +189,10 @@ describe('/api/parse', () => {
   it('sends only crop/problem-matched non-chemical advisory context and adds the localized no-dose reminder', async () => {
     const f = vi.fn(async () => advisorGem({ answer: 'Inspect the maize whorl and ask KVK to confirm the cause.' }));
     const r = await run(parse, { text: 'Maize fall armyworm on leaves, what should I check?', language: 'en', context: { today: '2026-12-10' } }, f);
-    expect(r.code).toBe(200); expect(r.body.advisoryNote).toContain('For a product and dose');
+    expect(r.code).toBe(200); expect(r.body.advisoryNote).toContain('Current official registration and label directions');
     const input = JSON.parse(JSON.parse(f.mock.calls[0][1].body).input);
     expect(input.advisories).toHaveLength(1); expect(input.advisories[0].crop).toBe('maize'); expect(input.advisories[0].nonChemicalSteps.length).toBeGreaterThan(0); expect(input.advisories[0]).not.toHaveProperty('actives'); expect(input.advisories[0]).not.toHaveProperty('verified');
-    expect(JSON.parse(f.mock.calls[0][1].body).system_instruction).toContain('NO verified-advisory exception');
+    expect(JSON.parse(f.mock.calls[0][1].body).system_instruction).toContain('If verifiedChemicalAdvice is empty, do not name any pesticide');
   });
   it('sends no advisory entries for an unmatched crop problem', async () => {
     const f = vi.fn(async () => advisorGem({ answer: 'Check field symptoms and ask KVK to confirm.' }));
@@ -176,6 +236,12 @@ describe('/api/parse', () => {
   });
   it('language goes into the instruction', async () => { const f = vi.fn(async () => advisorGem({ answer: 'x' })); await run(parse, { text: 'q', language: 'en' }, f); expect(JSON.parse(f.mock.calls[0][1].body).system_instruction).toContain('English'); });
   it('no API key: 503 no_key and no network call (app still works with rule-based fallback)', async () => { const f = vi.fn(); const r = await run(parse, { text: 'q' }, f, {}); expect(r.code).toBe(503); expect(r.body).toEqual({ ok: false, error: 'no_key' }); expect(f).not.toHaveBeenCalled(); });
+  it('logs Gemini failure category without logging API keys or raw provider details', async () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await run(parse, { text: 'onion problem', language: 'en' }, async () => ({ ok: false, status: 429 }), { GEMINI_API_KEY: KEY });
+    expect(warning).toHaveBeenCalledWith('[api/parse] Gemini request failed', expect.objectContaining({ kind: 'rate_limit', status: 429 }));
+    expect(JSON.stringify(warning.mock.calls)).not.toContain(KEY); warning.mockRestore();
+  });
   it('maps overload 503, rate limit 429, 404 model and network failures without leaking detail', async () => {
     const st = (s) => async () => ({ ok: false, status: s, json: async () => ({ error: { message: `secret ${KEY}` } }) });
     expect((await run(parse, { text: 'q' }, st(503))).body.error).toBe('overloaded'); expect((await run(parse, { text: 'q' }, st(429))).code).toBe(429); expect((await run(parse, { text: 'q' }, st(404))).body.error).toBe('model_unavailable');

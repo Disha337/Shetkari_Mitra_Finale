@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createSpeech, pickVoice } from '../lib/speech.js';
+import { createSpeech, pickVoice, listen } from '../lib/speech.js';
 const V = (lang) => ({ lang, name: lang });
 function rig(voices = [V('mr-IN')], opts = {}) {
   const log = [];
@@ -40,4 +40,32 @@ describe('mute / replay / stop, no overlap', () => {
   it('muting while speaking stops it; mute choice is persisted', () => { const { sp, synth, ls } = rig([V('mr-IN')], { hang: true }); sp.speak('x', 'mr'); const c = synth.cancel.mock.calls.length; sp.setMuted(true); expect(synth.cancel.mock.calls.length).toBeGreaterThan(c); expect(ls.getItem('shetkari.mute.v1')).toBe('1'); });
   it('works (returns false, no crash) with no speech synthesis at all', async () => { const sp = createSpeech({ synth: undefined, Utterance: undefined, storage: undefined }); expect(await sp.speak('x', 'mr')).toBe(false); sp.stop(); });
   it('notifies subscribers', () => { const { sp } = rig(); const f = vi.fn(); const off = sp.subscribe(f); sp.setMuted(true); expect(f).toHaveBeenCalled(); off(); });
+});
+
+
+describe('one-shot confirmation recognition reliability', () => {
+  const withRecognition = (run) => {
+    const old = Object.getOwnPropertyDescriptor(globalThis, 'SpeechRecognition'); const instances = [];
+    class Recognition { constructor() { instances.push(this); } start() {} abort() { this.aborted = true; } }
+    Object.defineProperty(globalThis, 'SpeechRecognition', { configurable: true, value: Recognition });
+    return Promise.resolve(run(instances)).finally(() => { if (old) Object.defineProperty(globalThis, 'SpeechRecognition', old); else delete globalThis.SpeechRecognition; });
+  };
+  it('ignores a late yes callback after listening was cancelled', async () => withRecognition((instances) => {
+    const result = vi.fn(); const errors = vi.fn(); const stop = listen({ onResult: result, onError: errors, onStart: vi.fn(), timeoutMs: 8000 });
+    const recognizer = instances[0]; stop(); recognizer.onresult?.({ results: [{ 0: { transcript: 'yes', confidence: 1 }, isFinal: true }] });
+    expect(result).not.toHaveBeenCalled(); expect(errors).not.toHaveBeenCalled();
+  }));
+  it('uses the requested eight-second silence timeout', async () => withRecognition(async (instances) => {
+    vi.useFakeTimers(); try {
+      const errors = vi.fn(); listen({ onError: errors, timeoutMs: 8000 });
+      await vi.advanceTimersByTimeAsync(7999); expect(errors).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1); expect(errors).toHaveBeenCalledWith('silence');
+    } finally { vi.useRealTimers(); }
+  }));
+  it('maps denied microphone access and reports unsupported recognition', async () => {
+    await withRecognition((instances) => { const errors = vi.fn(); listen({ onError: errors }); instances[0].onerror?.({ error: 'not-allowed' }); expect(errors).toHaveBeenCalledWith('denied'); });
+    const oldSR = Object.getOwnPropertyDescriptor(globalThis, 'SpeechRecognition'); const oldWebkit = Object.getOwnPropertyDescriptor(globalThis, 'webkitSpeechRecognition');
+    try { delete globalThis.SpeechRecognition; delete globalThis.webkitSpeechRecognition; const errors = vi.fn(); listen({ onError: errors }); expect(errors).toHaveBeenCalledWith('unsupported'); }
+    finally { if (oldSR) Object.defineProperty(globalThis, 'SpeechRecognition', oldSR); if (oldWebkit) Object.defineProperty(globalThis, 'webkitSpeechRecognition', oldWebkit); }
+  });
 });

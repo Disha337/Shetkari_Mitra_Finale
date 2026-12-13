@@ -22,7 +22,10 @@ function devApi(mode) {
           res.json = (o) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)); };
           const mod = await server.ssrLoadModule(routes[path]);
           await mod.default(req, res);
-        } catch { res.statusCode = 500; res.setHeader('Content-Type', 'application/json'); res.end('{"ok":false,"error":"server"}'); }
+        } catch (error) {
+          console.error('[dev-api] route handler failed', path, { name: /^[A-Za-z]+$/u.test(error?.name || '') ? error.name : 'Error' });
+          res.statusCode = 500; res.setHeader('Content-Type', 'application/json'); res.end('{"ok":false,"error":"server"}');
+        }
       });
     },
   };

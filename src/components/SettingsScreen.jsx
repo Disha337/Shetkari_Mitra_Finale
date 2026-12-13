@@ -3,7 +3,7 @@ import { LANGS } from '../i18n/index.js';
 import { SpeechBar } from './common.jsx';
 import { parseBackupText } from '../lib/backup.js';
 
-export function SettingsScreen({ tr, lang, setLang, onSample, onDemo, onResetDemo, onExitDemo, demoMode = false, hasDemoData = false, onReset, reminderOn, setReminderOn, onExportBackup, onRestoreBackup }) {
+export function SettingsScreen({ tr, lang, setLang, onSample, onDemo, onResetDemo, onExitDemo, demoMode = false, hasDemoData = false, voiceConfirmationEnabled = false, onVoiceConfirmationChange, onReset, reminderOn, setReminderOn, onExportBackup, onRestoreBackup }) {
   const [msg, setMsg] = useState(''); const [ask, setAsk] = useState(false); const [askDemo, setAskDemo] = useState(false);
   const [backupPreview, setBackupPreview] = useState(null); const [backupError, setBackupError] = useState('');
   const readBackup = async (event) => {
@@ -22,7 +22,7 @@ export function SettingsScreen({ tr, lang, setLang, onSample, onDemo, onResetDem
     <h2>⚙️ {tr('settings.title')}</h2>
     <section className="card"><h3>{tr('settings.language')}</h3>
       <div className="seg" role="group">{LANGS.map((l) => <button key={l} type="button" className={l === lang ? 'on' : ''} aria-pressed={l === lang} onClick={() => setLang(l)}>{tr(`lang.${l}`)}</button>)}</div></section>
-    <section className="card"><h3>{tr('settings.voice')}</h3><SpeechBar tr={tr} lang={lang} /></section>
+    <section className="card"><h3>{tr('settings.voice')}</h3><SpeechBar tr={tr} lang={lang} /><label className="check"><input type="checkbox" checked={voiceConfirmationEnabled} onChange={(e) => onVoiceConfirmationChange?.(e.target.checked)} /> {tr('settings.voiceConfirmation')}</label><p className="small">{tr('settings.voiceConfirmationHelp')}</p></section>
     <section className="card"><h3>{tr('settings.samples')}</h3>
       {[1, 2, 3, 4].map((n) => <button key={n} type="button" className="b light left" onClick={() => onSample(tr(`sample.${n}`))}>{tr(`sample.${n}`)}</button>)}</section>
     <section className="card"><label className="check"><input type="checkbox" checked={reminderOn} onChange={(e) => setReminderOn(e.target.checked)} /> {tr('settings.reminderOn')}</label>
